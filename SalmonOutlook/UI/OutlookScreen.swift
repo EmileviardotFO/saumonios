@@ -231,6 +231,36 @@ struct HeroCard: View {
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(.white.opacity(0.88))
+
+            // Other key figures in the same card (lice, treatments, trips...)
+            if let extras = headline.extras, !extras.isEmpty {
+                Divider().overlay(.white.opacity(0.35))
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(extras.prefix(3).enumerated()), id: \.offset) { i, e in
+                        let label = e[safe: 0]
+                        let value = e[safe: 1]
+                        let sub = e[safe: 2]
+                        let t = Trend.compare(value, sub)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(label).font(.caption2.weight(.semibold)).opacity(0.85)
+                                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 4) {
+                                Text(value).font(.system(.title3, design: .rounded).weight(.bold))
+                                    .lineLimit(1).minimumScaleFactor(0.7)
+                                if let t, t != .flat {
+                                    Image(systemName: t.icon).font(.caption.weight(.heavy))
+                                }
+                            }
+                            Text(sub).font(.caption2).opacity(0.8).lineLimit(2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if i < min(extras.count, 3) - 1 {
+                            Rectangle().fill(.white.opacity(0.3)).frame(width: 1).padding(.horizontal, 8)
+                        }
+                    }
+                }
+                .foregroundStyle(.white)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
