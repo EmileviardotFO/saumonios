@@ -6,7 +6,7 @@ import SwiftUI
 /// Categories and sections come from data/app/manifest.json.
 struct ContentView: View {
     @Environment(OutlookStore.self) private var store
-    @State private var categoryID = "news"
+    @State private var categoryID = "home"
     @State private var sectionID: [String: String] = [:]
     @State private var menuOpen = false
     @State private var barFolded = false
@@ -160,21 +160,23 @@ struct CategoryBanner: View {
     let colors: [Color]?
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 8) {
-                if let flag = category.flag, category.id != "news" {
-                    Text(flag).font(.system(size: 26))
+        // Same line as the logo (left) and the search button (right): no empty band at the top.
+        VStack(spacing: 2) {
+            HStack(spacing: 6) {
+                if let flag = category.flag, !["news", "home", "markets"].contains(category.id) {
+                    Text(flag).font(.system(size: 20))
                 }
-                Text(category.title).font(.system(size: 30, weight: .bold, design: .rounded))
+                Text(category.title).font(.system(size: 22, weight: .bold, design: .rounded)).lineLimit(1)
             }
+            .frame(height: 44)
             if category.screens.count > 1 {
-                Text(section.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Text(section.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             }
         }
-        .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .padding(.top, 58)
-        .padding(.bottom, 6)
+        .padding(.horizontal, 64)
+        .padding(.top, 4)
+        .padding(.bottom, 4)
     }
 }
 
@@ -196,7 +198,7 @@ struct SectionBar: View {
                     withAnimation(.snappy) { folded = false }
                 } label: {
                     Group {
-                        if category.id == "news" || category.id == "markets" || category.flag == nil {
+                        if ["home", "news", "markets"].contains(category.id) || category.flag == nil {
                             Image(systemName: category.icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.deep)
                         } else {
                             Text(category.flag ?? "").font(.system(size: 28))
@@ -315,6 +317,7 @@ struct SideMenu: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(categories) { c in
                             if c.id == "markets" { header("Markets") }
+                            else if c.id == "news" { header("News") }
                             else if c.id == "norway" { header("Basins") }
                             Button { pick(c.id) } label: { row(c) }.buttonStyle(.plain)
                         }
@@ -354,7 +357,7 @@ struct SideMenu: View {
         let on = c.id == selected
         return HStack(spacing: 14) {
             Group {
-                if c.id == "news" || c.id == "markets" {
+                if ["home", "news", "markets"].contains(c.id) {
                     Image(systemName: c.icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(Color.deep)
                 } else {
                     Text(c.flag ?? "•").font(.system(size: 26))
