@@ -1,15 +1,17 @@
 import SwiftUI
 
-/// Root of the app, like the website: a side menu on the left (opened from the logo, top left)
-/// with the main categories, and for each category a floating bar at the bottom right
-/// with its sections (five at most), within easy reach of the right thumb.
+/// Root of the app, like the website: a side menu on the left (logo top left, or swipe from left to right
+/// anywhere) with the main categories, and for each category a floating bar at the bottom with its sections
+/// (five at most). The bar folds into a round button on the right, with the country's flag.
 /// Categories and sections come from data/app/manifest.json.
 struct ContentView: View {
     @Environment(OutlookStore.self) private var store
     @State private var categoryID = "news"
     @State private var sectionID: [String: String] = [:]
     @State private var menuOpen = false
-    @State private var barCollapsed = false
+    @State private var barFolded = false
+    @State private var searching = false
+    @State private var pushed: [Screen] = []
 
     private var category: AppTab {
         store.manifest.tabs.first { $0.id == categoryID } ?? store.manifest.tabs[0]
@@ -18,110 +20,189 @@ struct ContentView: View {
         let id = sectionID[category.id]
         return category.screens.first { $0.id == id } ?? category.screens[0]
     }
+    private var colors: [Color]? {
+        guard let c = category.colors, c.count == 2 else { return nil }
+        return c.map { Color(hex: $0) }
+    }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            NavigationStack {
-                OutlookScreen(screen: section)
+        ZStack(alignment: .bottom) {
+            NavigationStack(path: $pushed) {
+                OutlookScreen(screen: section,
+                              header: AnyView(CategoryBanner(category: category, section: section, colors: colors)),
+                              colors: colors,
+                              onScroll: { down in withAnimation(.snappy) { barFolded = down } })
                     .id(section.id)
-                    .navigationTitle(category.screens.count > 1 ? "\(category.title) · \(section.title)" : category.title)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .navigationDestination(for: Screen.self) { OutlookScreen(screen: $0) }
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button {
-                                withAnimation(.snappy) { menuOpen = true }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image("Logo").resizable().scaledToFill()
-                                        .frame(width: 30, height: 30)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    Image(systemName: "line.3.horizontal").font(.footnote.weight(.bold))
-                                }
-                            }
-                            .accessibilityLabel("Open the menu")
-                        }
-                    }
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(for: Screen.self) { OutlookScreen(screen: $0, colors: colors) }
             }
             .id(category.id)
+            .overlay(alignment: .top) { topButtons }
+            .scaleEffect(menuOpen ? 0.94 : 1, anchor: .trailing)
+            .blur(radius: menuOpen ? 2 : 0)
 
-            if category.screens.count > 1 {
-                SectionBar(screens: category.screens, selected: section.id, collapsed: $barCollapsed) { id in
-                    withAnimation(.snappy) { sectionID[category.id] = id }
+            if category.screens.count > 1 && !menuOpen {
+                SectionBar(category: category, selected: section.id, folded: $barFolded) { id in
+                    withAnimation(.snappy) {
+                        sectionID[category.id] = id
+                        pushed = []
+                    }
                 }
-                .padding(.trailing, 14)
-                .padding(.bottom, 6)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 4)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
             if menuOpen {
                 SideMenu(categories: store.manifest.tabs, selected: category.id) { id in
-                    withAnimation(.snappy) {
+                    withAnimation(.spring(duration: 0.45, bounce: 0.18)) {
                         categoryID = id
+                        pushed = []
                         menuOpen = false
-                        barCollapsed = false
+                        barFolded = false
                     }
-                } close: {
+                } search: {
                     withAnimation(.snappy) { menuOpen = false }
+                    searching = true
+                } close: {
+                    withAnimation(.spring(duration: 0.45, bounce: 0.18)) { menuOpen = false }
                 }
-                .transition(.opacity)
+                .transition(.move(edge: .leading).combined(with: .opacity))
                 .zIndex(2)
             }
+        }
+        // Swipe from left to right anywhere to open the menu
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24).onEnded { v in
+                if !menuOpen, v.translation.width > 70, abs(v.translation.height) < 60 {
+                    withAnimation(.spring(duration: 0.45, bounce: 0.18)) { menuOpen = true }
+                }
+            }
+        )
+        .sheet(isPresented: $searching) {
+            SearchScreen { s in open(s) }
         }
         .tint(.deep)
         .task { await store.refreshAll() }
     }
+
+    /// Logo (menu) top left, search top right, floating over the coloured header.
+    private var topButtons: some View {
+        HStack {
+            Button {
+                withAnimation(.spring(duration: 0.45, bounce: 0.18)) { menuOpen = true }
+            } label: {
+                Image("Logo").resizable().scaledToFill()
+                    .frame(width: 38, height: 38)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.6), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+            }
+            .accessibilityLabel("Open the menu")
+            Spacer()
+            Button { searching = true } label: {
+                Image(systemName: "magnifyingglass").font(.headline).foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .glassCircle()
+            }
+            .accessibilityLabel("Search")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+    }
+
+    /// Opens a screen found by the search: its category and section if it has one.
+    private func open(_ s: Screen) {
+        if let cat = store.manifest.tabs.first(where: { $0.screens.contains { $0.id == s.id } }) {
+            withAnimation(.snappy) {
+                categoryID = cat.id
+                sectionID[cat.id] = s.id
+                pushed = []
+            }
+        }
+    }
 }
 
-// MARK: - Bottom bar, on the right
+// MARK: - Header of each category
 
-/// Floating bar with the sections of the current category. It folds into one button
-/// (the current section) so it never hides the content.
+/// Coloured header with the flag: you know at once you are in Norway, Chile...
+struct CategoryBanner: View {
+    let category: AppTab
+    let section: Screen
+    let colors: [Color]?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Spacer(minLength: 0)
+            HStack(alignment: .center, spacing: 12) {
+                Text(category.flag ?? "🐟").font(.system(size: 44))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(category.title).font(.system(size: 32, weight: .bold, design: .rounded))
+                    Text(section.title).font(.headline).opacity(0.85)
+                }
+            }
+            .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 22)
+        .padding(.top, 60)
+        .frame(maxWidth: .infinity, minHeight: 190, alignment: .bottomLeading)
+        .background(
+            LinearGradient(colors: colors ?? [.heroTop, .heroBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .overlay(LinearGradient(colors: [.clear, Color.appBackground.opacity(0.25)], startPoint: .top, endPoint: .bottom))
+                .ignoresSafeArea(edges: .top)
+        )
+    }
+}
+
+// MARK: - Bottom bar
+
+/// Section bar: centred at the bottom like the iPhone tab bar; while scrolling down it folds into a round
+/// button on the right with the country's flag. Touch the flag to unfold it.
 struct SectionBar: View {
-    let screens: [Screen]
+    let category: AppTab
     let selected: String
-    @Binding var collapsed: Bool
+    @Binding var folded: Bool
     let select: (String) -> Void
 
     var body: some View {
-        HStack(spacing: 2) {
-            if collapsed {
-                let s = screens.first { $0.id == selected } ?? screens[0]
+        HStack {
+            if folded {
+                Spacer()
                 Button {
-                    withAnimation(.snappy) { collapsed = false }
+                    withAnimation(.snappy) { folded = false }
                 } label: {
-                    item(s, on: true)
+                    Text(category.flag ?? "☰").font(.system(size: 28))
+                        .frame(width: 58, height: 58)
+                        .glassCircle()
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Show the sections")
             } else {
-                Button {
-                    withAnimation(.snappy) { collapsed = true }
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 52)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Fold the bar")
-                ForEach(screens) { s in
-                    Button { select(s.id) } label: { item(s, on: s.id == selected) }
+                HStack(spacing: 0) {
+                    ForEach(category.screens) { s in
+                        let on = s.id == selected
+                        Button { select(s.id) } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: s.icon ?? "circle")
+                                    .font(.system(size: 19, weight: on ? .bold : .regular))
+                                    .symbolVariant(on ? .fill : .none)
+                                Text(s.title).font(.system(size: 10, weight: on ? .bold : .medium)).lineLimit(1)
+                            }
+                            .foregroundStyle(on ? Color.deep : Color.primary.opacity(0.75))
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .contentShape(Rectangle())
+                        }
                         .buttonStyle(.plain)
+                    }
                 }
+                .padding(.horizontal, 8)
+                .frame(maxWidth: 420)
+                .glassCapsule()
+                .frame(maxWidth: .infinity)
             }
         }
-        .padding(4)
-        .glassCapsule()
-    }
-
-    private func item(_ s: Screen, on: Bool) -> some View {
-        VStack(spacing: 3) {
-            Image(systemName: s.icon ?? "circle").font(.system(size: 18, weight: .semibold))
-            Text(s.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
-        }
-        .foregroundStyle(on ? Color.deep : Color.primary)
-        .frame(width: 62, height: 52)
-        .background(on ? Color.deep.opacity(0.16) : Color.clear, in: Capsule())
-        .contentShape(Capsule())
+        .sensoryFeedback(.selection, trigger: selected)
     }
 }
 
@@ -136,41 +217,69 @@ extension View {
                 .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
         }
     }
+
+    @ViewBuilder func glassCircle() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            self.background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().stroke(Color.cardStroke, lineWidth: 1))
+                .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
+        }
+    }
+
+    /// Side menu panel: Liquid Glass lightly tinted so the text stays easy to read.
+    @ViewBuilder func glassPanel() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.tint(Color.card.opacity(0.55)), in: UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 34, topTrailingRadius: 34, style: .continuous))
+        } else {
+            self.background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 34, topTrailingRadius: 34, style: .continuous))
+        }
+    }
 }
 
-// MARK: - Side menu, on the left
+// MARK: - Side menu
 
 struct SideMenu: View {
     let categories: [AppTab]
     let selected: String
     let pick: (String) -> Void
+    let search: () -> Void
     let close: () -> Void
     @GestureState var drag: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .leading) {
-            Color.black.opacity(0.35).ignoresSafeArea().onTapGesture(perform: close)
+            Color.black.opacity(0.25).ignoresSafeArea().onTapGesture(perform: close)
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
                     Image("Logo").resizable().scaledToFill()
-                        .frame(width: 44, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .frame(width: 46, height: 46)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Salmon Outlook").font(.headline)
-                        Text("Farmed salmon supply").font(.caption).foregroundStyle(.secondary)
+                        Text("Salmon Outlook").font(.title3.weight(.bold))
+                        Text("Farmed salmon, worldwide").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(action: close) {
-                        Image(systemName: "xmark").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
-                            .frame(width: 34, height: 34)
-                            .background(Color.primary.opacity(0.06), in: Circle())
-                    }
-                    .accessibilityLabel("Close the menu")
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 8)
-                .padding(.bottom, 18)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+
+                Button(action: search) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                        Text("Search prices, farms, countries…").lineLimit(1)
+                        Spacer()
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .background(Color.primary.opacity(0.07), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
@@ -180,81 +289,48 @@ struct SideMenu: View {
                             Button { pick(c.id) } label: { row(c) }.buttonStyle(.plain)
                         }
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
                 }
 
-                Spacer(minLength: 0)
-                Divider()
+                Divider().padding(.horizontal, 20)
                 Link(destination: Source.site) {
-                    Label("Open the website", systemImage: "safari").font(.subheadline)
+                    Label("Open the website", systemImage: "safari").font(.subheadline.weight(.medium))
                 }
-                .padding(18)
+                .padding(20)
             }
-            .frame(width: 300)
-            .frame(maxHeight: .infinity)
-            .background(Color.card.ignoresSafeArea())
+            .padding(.top, 64)     // clear of the Dynamic Island
+            .frame(width: 310)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .glassPanel()
+            .ignoresSafeArea(edges: .vertical)
+            .shadow(color: .black.opacity(0.25), radius: 30, x: 8)
             .offset(x: min(0, drag))
             .gesture(DragGesture().updating($drag) { v, s, _ in s = v.translation.width }
                 .onEnded { v in if v.translation.width < -80 { close() } })
-            .transition(.move(edge: .leading))
         }
     }
 
     private func header(_ t: String) -> some View {
         Text(t.uppercased()).font(.caption.weight(.bold)).foregroundStyle(.secondary)
-            .padding(.horizontal, 12).padding(.top, 16).padding(.bottom, 4)
+            .padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 4)
     }
 
     private func row(_ c: AppTab) -> some View {
         let on = c.id == selected
         return HStack(spacing: 14) {
-            Image(systemName: c.icon).font(.title3)
-                .foregroundStyle(on ? Color.white : Color.deep)
-                .frame(width: 38, height: 38)
-                .background(on ? Color.deep : Color.deep.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            Text(c.title).font(.body.weight(on ? .bold : .medium))
+            Text(c.flag ?? "•").font(.system(size: 28))
+                .frame(width: 44, height: 44)
+                .background(on ? Color.deep.opacity(0.22) : Color.primary.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(c.title).font(.body.weight(on ? .bold : .semibold))
+                Text(c.screens.map(\.title).joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
             Spacer()
-            Text("\(c.screens.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(on ? Color.deep.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .contentShape(Rectangle())
-    }
-}
-
-// MARK: - Cards and about (used by other screens)
-
-/// A card with a screen's key figure, its unit and its change.
-struct ScreenCard: View {
-    let screen: Screen
-    let outlook: Outlook?
-
-    var body: some View {
-        let h = outlook?.headline
-        let unit = Fmt.unit(in: h?.label ?? "")
-        HStack(alignment: .center, spacing: 14) {
-            Image(systemName: screen.icon ?? "chart.bar.fill")
-                .font(.headline)
-                .foregroundStyle(Color.deep)
-                .frame(width: 42, height: 42)
-                .background(Color.deep.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(screen.title).font(.headline)
-                if let label = h?.label {
-                    Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                }
-            }
-            Spacer(minLength: 8)
-            if let v = h?.value {
-                Text(Fmt.value(v, unit: unit))
-                    .font(.system(.headline, design: .rounded).weight(.bold).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-        }
-        .padding(16)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.cardStroke, lineWidth: 1))
+        .padding(.horizontal, 8).padding(.vertical, 7)
+        .background(on ? Color.deep.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(Rectangle())
     }
 }

@@ -54,6 +54,20 @@ struct Outlook: Decodable, Sendable {
         let note: String?
     }
 
+    /// One news subject: title (in its original language), source, link, country and themes.
+    struct NewsItem: Decodable, Hashable, Sendable, Identifiable {
+        let title: String
+        let source: String
+        let url: String
+        let date: String?
+        let lang: String?
+        let basin: String?
+        let flag: String?
+        let themes: [String]?
+        let more: Int?
+        var id: String { url }
+    }
+
     struct BasinRow: Decodable, Hashable, Sendable {
         let name: String
         let cur: Double?
@@ -77,11 +91,12 @@ struct Outlook: Decodable, Sendable {
     let links: [Link]
     let method: String?
     let basins: [BasinRow]
+    let news: [NewsItem]
 
     enum CodingKeys: String, CodingKey {
         case basin, name, page, intro, meta, headline, tiles, summary, charts
         case lastYear = "last_year"
-        case drivers, sections, links, method, basins
+        case drivers, sections, links, method, basins, news
     }
 
     init(from decoder: Decoder) throws {
@@ -98,6 +113,7 @@ struct Outlook: Decodable, Sendable {
         sections = (try? c.decodeIfPresent([Section].self, forKey: .sections)) ?? []
         method = try? c.decodeIfPresent(String.self, forKey: .method)
         basins = (try? c.decodeIfPresent([BasinRow].self, forKey: .basins)) ?? []
+        news = (try? c.decodeIfPresent([NewsItem].self, forKey: .news)) ?? []
 
         let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []
         tiles = rawTiles.map { Tile(label: $0[safe: 0], value: $0[safe: 1], sub: $0[safe: 2]) }

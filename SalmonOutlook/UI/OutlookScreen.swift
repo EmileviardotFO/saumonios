@@ -4,13 +4,15 @@ import SwiftUI
 /// A new chart, driver, table or link added to the JSON appears here without an app update.
 struct OutlookScreen: View {
     let screen: Screen
-    var chips: AnyView? = nil
+    var header: AnyView? = nil
+    var colors: [Color]? = nil
+    var onScroll: ((Bool) -> Void)? = nil      // true = scrolling down (content goes up)
     @Environment(OutlookStore.self) private var store
 
     var body: some View {
         ScrollView {
-            if let chips {
-                chips.padding(.top, 4)
+            if let header {
+                header
             }
             if let o = store.outlook(screen.id) {
                 VStack(alignment: .leading, spacing: 24) {
@@ -18,20 +20,21 @@ struct OutlookScreen: View {
                         IntroCard(text: intro)
                     }
                     FreshnessLine(meta: o.meta, failed: store.failed.contains(screen.id))
-                    if let h = o.headline { HeroCard(headline: h) }
-                    if !o.tiles.isEmpty { TilesGrid(tiles: o.tiles, unit: Fmt.unit(in: o.headline?.label ?? "")) }
+                    if let h = o.headline { HeroCard(headline: h, colors: colors) }
+                    if !o.tiles.isEmpty { TilesGrid(tiles: o.tiles) }
+                    if !o.news.isEmpty { NewsFeed(items: o.news) }
                     if !o.basins.isEmpty {
                         BasinsBlock(rows: o.basins, unit: Fmt.unit(in: o.headline?.label ?? ""))
                     }
                     if !o.summary.isEmpty {
-                        Block("Summary", icon: "text.alignleft") { Paragraphs(texts: o.summary) }
+                        Block("The story", icon: "text.quote") { Paragraphs(texts: o.summary, colors: colors) }
                     }
                     ForEach(o.charts, id: \.self) { chart in
                         Block(nil, icon: nil) { BarChartView(chart: chart) }
                     }
                     if !o.lastYear.isEmpty {
                         Block("Last year: what happened and why", icon: "clock.arrow.circlepath") {
-                            Paragraphs(texts: o.lastYear)
+                            Paragraphs(texts: o.lastYear, colors: colors)
                         }
                     }
                     if !o.drivers.isEmpty {
@@ -57,7 +60,8 @@ struct OutlookScreen: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 100)   // room under the floating tab bar
+                .padding(.top, 8)
+                .padding(.bottom, 110)   // room under the floating bar
             } else if store.failed.contains(screen.id) {
                 ContentUnavailableView("No data yet", systemImage: "wifi.slash",
                                        description: Text("Pull down to try again."))
@@ -66,14 +70,87 @@ struct OutlookScreen: View {
                 ProgressView().padding(.top, 120)
             }
         }
+        .modifier(ScrollDirection(onScroll: onScroll))
         .background(Color.appBackground.ignoresSafeArea())
-        .navigationTitle(store.outlook(screen.id)?.name ?? screen.title)
         .refreshable { await store.refresh(screen) }
         .task { await store.refresh(screen) }
     }
 }
 
-// MARK: - Containers
+/// Tells the parent when the user scrolls down or up (iOS 18+), to fold the bottom bar.
+struct ScrollDirection: ViewModifier {
+    let onScroll: ((Bool) -> Void)?
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), let onScroll {
+            content.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { old, new in
+                if new - old > 6, new > 40 { onScroll(true) }
+                else if old - new > 6 { onScroll(false) }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - Trend
+
+/// Direction of a change, read from a text like "+21 %", "-10 %" or from two numbers.
+enum Trend {
+    case up, down, flat
+
+    static func of(_ text: String) -> Trend? {
+        let t = text.replacingOccurrences(of: "−", with: "-")
+        guard let r = t.range(of: #"[+-]?\d+([.,]\d+)?\s?%"#, options: .regularExpression) else { return nil }
+        let n = Double(t[r].replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: ".")
+            .trimmingCharacters(in: .whitespaces)) ?? 0
+        return n > 0.05 ? .up : n < -0.05 ? .down : .flat
+    }
+
+    /// "4.96 kg" against "5.58 kg a year ago" -> down.
+    static func compare(_ now: String, _ before: String) -> Trend? {
+        func num(_ s: String) -> Double? {
+            guard let r = s.range(of: #"\d+([.,]\d+)?"#, options: .regularExpression) else { return nil }
+            return Double(s[r].replacingOccurrences(of: ",", with: "."))
+        }
+        guard let a = num(now), let b = num(before), b != 0 else { return nil }
+        let p = (a / b - 1) * 100
+        return p > 1 ? .up : p < -1 ? .down : .flat
+    }
+
+    var icon: String {
+        switch self { case .up: "arrow.up.right"; case .down: "arrow.down.right"; case .flat: "arrow.right" }
+    }
+
+    /// Colour: green when it goes up, orange when it goes down, unless up is bad news (mortality, lice...).
+    func color(badWhenUp: Bool) -> Color {
+        switch self {
+        case .flat: return .secondary
+        case .up: return badWhenUp ? .down : .up
+        case .down: return badWhenUp ? .up : .down
+        }
+    }
+
+    static func badWhenUp(_ label: String) -> Bool {
+        let l = label.lowercased()
+        return ["mortality", "died", "death", "lice", "disease", "dead"].contains { l.contains($0) }
+    }
+}
+
+struct TrendBadge: View {
+    let trend: Trend
+    let color: Color
+    var size: CGFloat = 30
+    var body: some View {
+        Image(systemName: trend.icon)
+            .font(.system(size: size * 0.5, weight: .heavy))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(color, in: Circle())
+            .accessibilityLabel(trend == .up ? "Up" : trend == .down ? "Down" : "Stable")
+    }
+}
+
+// MARK: - Intro
 
 /// "In short": what this screen measures and why it matters, in plain words.
 struct IntroCard: View {
@@ -104,6 +181,243 @@ struct IntroCard: View {
     }
 }
 
+// MARK: - Key figure
+
+/// The key figure in a coloured card: value with its unit, a clear trend arrow, then plain comparisons.
+struct HeroCard: View {
+    let headline: Outlook.Headline
+    var colors: [Color]? = nil
+
+    var body: some View {
+        let unit = Fmt.unit(in: headline.label)
+        let bad = Trend.badWhenUp(headline.label)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(headline.label)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .center, spacing: 12) {
+                if let v = headline.value {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(Fmt.number(v)).font(.system(size: 52, weight: .bold, design: .rounded))
+                        if !unit.isEmpty {
+                            Text(unit).font(.system(size: 22, weight: .semibold, design: .rounded)).opacity(0.85)
+                        }
+                    }
+                    .minimumScaleFactor(0.6).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if let c = headline.change {
+                    let t: Trend = c > 0.05 ? .up : c < -0.05 ? .down : .flat
+                    VStack(spacing: 4) {
+                        TrendBadge(trend: t, color: .white.opacity(0.25), size: 40)
+                        Text(Fmt.change(c)).font(.system(.headline, design: .rounded).weight(.bold))
+                    }
+                } else if let v = headline.value, let cur = headline.cur, cur != 0 {
+                    let p = (v / cur - 1) * 100
+                    let t: Trend = p > 1 ? .up : p < -1 ? .down : .flat
+                    TrendBadge(trend: t, color: .white.opacity(0.25), size: 40)
+                        .accessibilityHint(bad ? "Up is bad news here" : "")
+                }
+            }
+            .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 4) {
+                if let cur = headline.cur {
+                    Text("\((headline.curLabel ?? "Before").capitalizedFirst): \(Fmt.value(cur, unit: unit))")
+                }
+                if let r = headline.range, r.count == 2 {
+                    Text("Possible range: \(Fmt.number(r[0], decimals: 0)) to \(Fmt.value(r[1], unit: unit, decimals: 0))")
+                }
+            }
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(.white.opacity(0.88))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .background(
+            LinearGradient(colors: colors ?? [.heroTop, .heroBottom], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+        )
+        .shadow(color: (colors?.last ?? .heroBottom).opacity(0.35), radius: 14, y: 8)
+    }
+}
+
+extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+/// Four key numbers: what it is (with period), the number, and an arrow you read in a glance.
+struct TilesGrid: View {
+    let tiles: [Outlook.Tile]
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            ForEach(tiles, id: \.self) { t in
+                let trend = Trend.of(t.sub) ?? Trend.of(t.value) ?? Trend.compare(t.value, t.sub)
+                let bad = Trend.badWhenUp(t.label)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(t.label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(Fmt.minus(t.value)).font(.system(.title2, design: .rounded).weight(.bold))
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                        Spacer(minLength: 0)
+                        if let trend {
+                            TrendBadge(trend: trend, color: trend.color(badWhenUp: bad), size: 30)
+                        }
+                    }
+                    Text(Fmt.minus(t.sub)).font(.caption.weight(.semibold))
+                        .foregroundStyle(trend.map { $0.color(badWhenUp: bad) } ?? .secondary)
+                        .lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+                .padding(14)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.cardStroke, lineWidth: 1))
+            }
+        }
+    }
+}
+
+// MARK: - Text
+
+/// The story: the first paragraph as a large lead, the others as short cards.
+struct Paragraphs: View {
+    let texts: [String]
+    var colors: [Color]? = nil
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(texts.enumerated()), id: \.offset) { i, t in
+                if i == 0 {
+                    HStack(alignment: .top, spacing: 12) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(LinearGradient(colors: colors ?? [.heroTop, .heroBottom], startPoint: .top, endPoint: .bottom))
+                            .frame(width: 4)
+                        Text(Fmt.emphasised(t))
+                            .font(.system(.title3, design: .default).weight(.medium))
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.bottom, 4)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(i)")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Color.deep)
+                            .frame(width: 22, height: 22)
+                            .background(Color.deep.opacity(0.14), in: Circle())
+                        Text(Fmt.emphasised(t))
+                            .font(.callout)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - News
+
+/// News feed: filters by country and theme, titles translated on the phone (iOS 18+), source and link on every line.
+struct NewsFeed: View {
+    let items: [Outlook.NewsItem]
+    @State var country = "All"
+    @State var theme = "All"
+    @State var translated: [String: String] = [:]
+
+    private var countries: [String] {
+        var seen: [String] = []
+        for i in items { if let b = i.basin, !seen.contains(b) { seen.append(b) } }
+        return ["All"] + seen
+    }
+    private var themes: [String] {
+        var seen: [String] = []
+        for i in items { for t in i.themes ?? [] where !seen.contains(t) { seen.append(t) } }
+        return ["All"] + seen.sorted()
+    }
+    private var shown: [Outlook.NewsItem] {
+        items.filter { (country == "All" || $0.basin == country) && (theme == "All" || ($0.themes ?? []).contains(theme)) }
+    }
+    private func flag(_ country: String) -> String {
+        items.first { $0.basin == country }?.flag ?? ""
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if countries.count > 2 {
+                chips(countries, selection: $country) { $0 == "All" ? "🌍 All" : "\(flag($0)) \($0)" }
+            }
+            if themes.count > 2 {
+                chips(themes, selection: $theme) { $0 }
+            }
+            ForEach(shown) { item in
+                if let url = URL(string: item.url) {
+                    Link(destination: url) { NewsRow(item: item, title: translated[item.url] ?? item.title) }
+                        .buttonStyle(.plain)
+                }
+            }
+            if shown.isEmpty {
+                Text("Nothing for this filter this week.").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .modifier(NewsTranslation(items: items, translated: $translated))
+    }
+
+    private func chips(_ values: [String], selection: Binding<String>, label: @escaping (String) -> String) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(values, id: \.self) { v in
+                    let on = selection.wrappedValue == v
+                    Button { withAnimation(.snappy) { selection.wrappedValue = v } } label: {
+                        Text(label(v))
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .foregroundStyle(on ? Color.white : Color.primary)
+                            .background(on ? Color.deep : Color.card, in: Capsule())
+                            .overlay(Capsule().stroke(on ? Color.clear : Color.cardStroke, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+struct NewsRow: View {
+    let item: Outlook.NewsItem
+    let title: String
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(item.flag ?? "🌍").font(.system(size: 26))
+                .frame(width: 44, height: 44)
+                .background(Color.deep.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.callout.weight(.semibold)).foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Text(item.source).font(.caption.weight(.semibold)).foregroundStyle(Color.deep)
+                    if let d = Fmt.day(item.date) {
+                        Text("· \(d.formatted(.dateTime.day().month(.abbreviated)))").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let m = item.more, m > 0 {
+                        Text("· +\(m) articles").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                }
+                if title != item.title {
+                    Text("Translated · original: \(item.title)").font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.cardStroke, lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+}
 struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
@@ -184,78 +498,6 @@ struct FreshnessLine: View {
 }
 
 /// The key figure, in a green card: value with its unit, change, comparison, range.
-struct HeroCard: View {
-    let headline: Outlook.Headline
-    var body: some View {
-        let unit = Fmt.unit(in: headline.label)
-        VStack(alignment: .leading, spacing: 10) {
-            Text(headline.label)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.white.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if let v = headline.value {
-                    Text(Fmt.number(v)).font(.system(size: 52, weight: .bold, design: .rounded))
-                    if !unit.isEmpty {
-                        Text(unit).font(.system(size: 24, weight: .semibold, design: .rounded)).opacity(0.85)
-                    }
-                }
-                Spacer(minLength: 8)
-                if let c = headline.change {
-                    Text(Fmt.change(c))
-                        .font(.system(.headline, design: .rounded).weight(.bold))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(.white.opacity(0.18), in: Capsule())
-                }
-            }
-            .foregroundStyle(.white)
-            HStack(spacing: 14) {
-                if let cur = headline.cur {
-                    Label("\(Fmt.value(cur, unit: unit)) · \(headline.curLabel ?? "previous")", systemImage: "arrow.uturn.backward")
-                }
-                if let r = headline.range, r.count == 2 {
-                    Label("\(Fmt.number(r[0], decimals: 0))–\(Fmt.value(r[1], unit: unit, decimals: 0))", systemImage: "arrow.left.and.right")
-                }
-            }
-            .font(.footnote)
-            .foregroundStyle(.white.opacity(0.85))
-            .labelStyle(.titleAndIcon)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .background(
-            LinearGradient(colors: [.heroTop, .heroBottom], startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 26, style: .continuous)
-        )
-        .shadow(color: Color.heroBottom.opacity(0.35), radius: 14, y: 8)
-    }
-}
-
-struct TilesGrid: View {
-    let tiles: [Outlook.Tile]
-    let unit: String
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            ForEach(tiles, id: \.self) { t in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(t.label).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
-                    Text(t.value).font(.system(.title2, design: .rounded).weight(.bold))
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                    Text(Fmt.minus(t.sub)).font(.caption.weight(.semibold)).foregroundStyle(tint(t.sub)).lineLimit(2)
-                }
-                .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
-                .padding(14)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.cardStroke, lineWidth: 1))
-            }
-        }
-    }
-    private func tint(_ s: String) -> Color {
-        s.hasPrefix("+") ? .up : (s.hasPrefix("-") || s.hasPrefix("−")) ? .down : .secondary
-    }
-}
-
-/// World screen: one row per basin, tapping opens its outlook when it has one.
 struct BasinsBlock: View {
     let rows: [Outlook.BasinRow]
     let unit: String
@@ -313,25 +555,6 @@ private struct BasinLine: View {
 // MARK: - Text blocks
 
 /// Long texts cut into separate paragraphs, figures in bold.
-struct Paragraphs: View {
-    let texts: [String]
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(texts.enumerated()), id: \.offset) { i, t in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Circle().fill(Color.deep).frame(width: 6, height: 6).offset(y: -2)
-                    Text(Fmt.emphasised(t))
-                        .font(.callout)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, 12)
-                if i < texts.count - 1 { Divider().padding(.leading, 16) }
-            }
-        }
-    }
-}
-
 struct DriversList: View {
     let drivers: [Outlook.Driver]
     var body: some View {

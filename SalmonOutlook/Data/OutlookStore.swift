@@ -15,6 +15,8 @@ struct AppTab: Identifiable, Hashable, Sendable, Decodable {
     let id: String
     let title: String
     let icon: String
+    var flag: String? = nil          // emoji flag shown in the menu and the header
+    var colors: [String]? = nil      // two hex colours for the header gradient
     let screens: [Screen]
 }
 
@@ -25,17 +27,17 @@ struct Manifest: Decodable, Sendable {
 
     /// Used before the first download, and offline if nothing was ever saved.
     static let fallback = Manifest(tabs: [
-        AppTab(id: "news", title: "News", icon: "newspaper.fill",
+        AppTab(id: "news", title: "News", icon: "newspaper.fill", flag: "📰",
                screens: [Screen(id: "global", title: "Supply 2027", file: "outlook_global.json", icon: "globe.europe.africa.fill")]),
-        AppTab(id: "norway", title: "Norway", icon: "n.circle.fill",
+        AppTab(id: "norway", title: "Norway", icon: "n.circle.fill", flag: "🇳🇴", colors: ["#BA0C2F", "#00205B"],
                screens: [Screen(id: "no", title: "Outlook", file: "outlook_no.json", icon: "chart.bar.fill")]),
-        AppTab(id: "chile", title: "Chile", icon: "c.circle.fill",
+        AppTab(id: "chile", title: "Chile", icon: "c.circle.fill", flag: "🇨🇱", colors: ["#D52B1E", "#0039A6"],
                screens: [Screen(id: "cl", title: "Outlook", file: "outlook_cl.json", icon: "chart.bar.fill")]),
-        AppTab(id: "scotland", title: "Scotland", icon: "s.circle.fill",
+        AppTab(id: "scotland", title: "Scotland", icon: "s.circle.fill", flag: "🏴󠁧󠁢󠁳󠁣󠁴󠁿", colors: ["#1a6fc4", "#002f6c"],
                screens: [Screen(id: "gb", title: "Outlook", file: "outlook_gb.json", icon: "chart.bar.fill")]),
-        AppTab(id: "faroe", title: "Faroe Islands", icon: "f.circle.fill",
+        AppTab(id: "faroe", title: "Faroe Islands", icon: "f.circle.fill", flag: "🇫🇴", colors: ["#1a73c9", "#c8102e"],
                screens: [Screen(id: "fo", title: "Outlook", file: "outlook_fo.json", icon: "chart.bar.fill")]),
-        AppTab(id: "canada", title: "Canada", icon: "leaf.fill",
+        AppTab(id: "canada", title: "Canada", icon: "leaf.fill", flag: "🇨🇦", colors: ["#e0242b", "#8a0f14"],
                screens: [Screen(id: "ca", title: "Outlook", file: "outlook_ca.json", icon: "chart.bar.fill")]),
     ])
 
