@@ -78,7 +78,7 @@ struct OutlookScreen: View {
 /// "In short": what this screen measures and why it matters, in plain words.
 struct IntroCard: View {
     let text: String
-    @State private var open = true
+    @State var open = true
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {

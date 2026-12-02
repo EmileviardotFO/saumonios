@@ -10,7 +10,7 @@ struct Screen: Identifiable, Hashable, Sendable, Decodable {
     var intro: String? = nil   // plain-language explanation shown at the top of the screen
 }
 
-/// One tab of the app bar: World, Norway, Chile, Prices, More.
+/// One category of the side menu (News, Norway, Chile... Markets), with up to five sections for the bottom bar.
 struct AppTab: Identifiable, Hashable, Sendable, Decodable {
     let id: String
     let title: String
@@ -21,19 +21,22 @@ struct AppTab: Identifiable, Hashable, Sendable, Decodable {
 /// The tabs and their screens. Comes from the data repository, so a new screen appears without an app update.
 struct Manifest: Decodable, Sendable {
     let tabs: [AppTab]
+    enum CodingKeys: String, CodingKey { case tabs = "categories" }
 
     /// Used before the first download, and offline if nothing was ever saved.
     static let fallback = Manifest(tabs: [
-        AppTab(id: "world", title: "World", icon: "globe.europe.africa.fill",
-               screens: [Screen(id: "global", title: "Overview", file: "outlook_global.json")]),
+        AppTab(id: "news", title: "News", icon: "newspaper.fill",
+               screens: [Screen(id: "global", title: "Supply 2027", file: "outlook_global.json", icon: "globe.europe.africa.fill")]),
         AppTab(id: "norway", title: "Norway", icon: "n.circle.fill",
-               screens: [Screen(id: "no", title: "Outlook", file: "outlook_no.json")]),
+               screens: [Screen(id: "no", title: "Outlook", file: "outlook_no.json", icon: "chart.bar.fill")]),
         AppTab(id: "chile", title: "Chile", icon: "c.circle.fill",
-               screens: [Screen(id: "cl", title: "Outlook", file: "outlook_cl.json")]),
-        AppTab(id: "more", title: "More", icon: "square.grid.2x2.fill",
-               screens: [Screen(id: "gb", title: "Scotland · Outlook", file: "outlook_gb.json"),
-                         Screen(id: "fo", title: "Faroe Islands · Outlook", file: "outlook_fo.json"),
-                         Screen(id: "ca", title: "Canada · Outlook", file: "outlook_ca.json")]),
+               screens: [Screen(id: "cl", title: "Outlook", file: "outlook_cl.json", icon: "chart.bar.fill")]),
+        AppTab(id: "scotland", title: "Scotland", icon: "s.circle.fill",
+               screens: [Screen(id: "gb", title: "Outlook", file: "outlook_gb.json", icon: "chart.bar.fill")]),
+        AppTab(id: "faroe", title: "Faroe Islands", icon: "f.circle.fill",
+               screens: [Screen(id: "fo", title: "Outlook", file: "outlook_fo.json", icon: "chart.bar.fill")]),
+        AppTab(id: "canada", title: "Canada", icon: "leaf.fill",
+               screens: [Screen(id: "ca", title: "Outlook", file: "outlook_ca.json", icon: "chart.bar.fill")]),
     ])
 
     init(tabs: [AppTab]) { self.tabs = tabs }
