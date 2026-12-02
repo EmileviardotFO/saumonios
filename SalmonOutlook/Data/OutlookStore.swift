@@ -1,0 +1,134 @@
+import Foundation
+import Observation
+
+/// One screen of the app, as listed in data/app/manifest.json.
+struct Screen: Identifiable, Hashable, Sendable, Decodable {
+    let id: String          // "global", "no", "gb_mortality"...
+    let title: String
+    let file: String        // path under data/, e.g. "outlook_no.json" or "app/gb_mortality.json"
+    var section: String? = nil
+    var icon: String? = nil
+}
+
+/// The list of screens. Comes from the data repository, so a new screen appears without an app update.
+struct Manifest: Decodable, Sendable {
+    let home: Screen
+    let basins: [Screen]
+    let more: [Screen]
+
+    /// Used before the first download, and offline if nothing was ever saved.
+    static let fallback = Manifest(
+        home: Screen(id: "global", title: "World", file: "outlook_global.json"),
+        basins: [
+            Screen(id: "no", title: "Norway", file: "outlook_no.json"),
+            Screen(id: "cl", title: "Chile", file: "outlook_cl.json"),
+            Screen(id: "gb", title: "Scotland", file: "outlook_gb.json"),
+            Screen(id: "fo", title: "Faroe Islands", file: "outlook_fo.json"),
+            Screen(id: "ca", title: "Canada", file: "outlook_ca.json"),
+        ],
+        more: [])
+
+    init(home: Screen, basins: [Screen], more: [Screen]) {
+        self.home = home
+        self.basins = basins
+        self.more = more
+    }
+
+    var all: [Screen] { [home] + basins + more }
+
+    /// Maps a link of the website to a screen of the app, when the app has one.
+    func screen(forHref href: String) -> Screen? {
+        if let b = URLComponents(string: href)?.queryItems?.first(where: { $0.name == "b" })?.value {
+            return all.first { $0.id == b }
+        }
+        let page = href.split(separator: "#").first.map(String.init) ?? href
+        let pages = ["scotland-outlook.html": "gb", "scotland-mortality.html": "gb_mortality",
+                     "scotland-cycles.html": "gb_stocking"]
+        if let id = pages[page] { return all.first { $0.id == id } }
+        return nil
+    }
+}
+
+enum Source {
+    /// Public JSON, read only. No key, no backend.
+    static let data = URL(string: "https://raw.githubusercontent.com/EmileviardotFO/saumon/main/data/")!
+    /// Website, for deep links to the full pages.
+    static let site = URL(string: "https://emileviardotfo.github.io/saumon/docs/")!
+
+    static func page(_ href: String) -> URL? { URL(string: href, relativeTo: site)?.absoluteURL }
+}
+
+@MainActor
+@Observable
+final class OutlookStore {
+    private(set) var manifest: Manifest = .fallback
+    private(set) var outlooks: [String: Outlook] = [:]
+    private(set) var failed: Set<String> = []
+
+    private let cacheDir: URL = {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("outlook", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    init() {
+        // Show the last saved data at once, even offline.
+        if let data = cached("app/manifest.json"), let m = try? JSONDecoder().decode(Manifest.self, from: data) {
+            manifest = m
+        }
+        for s in manifest.all {
+            if let data = cached(s.file), let o = try? JSONDecoder().decode(Outlook.self, from: data) {
+                outlooks[s.id] = o
+            }
+        }
+    }
+
+    func outlook(_ id: String) -> Outlook? { outlooks[id] }
+
+    func refreshManifest() async {
+        if let data = await download("app/manifest.json"),
+           let m = try? JSONDecoder().decode(Manifest.self, from: data) {
+            manifest = m
+            save(data, "app/manifest.json")
+        }
+    }
+
+    /// Downloads one screen. If the network fails, the cached version stays on screen.
+    func refresh(_ screen: Screen) async {
+        if let data = await download(screen.file), let o = try? JSONDecoder().decode(Outlook.self, from: data) {
+            outlooks[screen.id] = o
+            failed.remove(screen.id)
+            save(data, screen.file)
+        } else {
+            failed.insert(screen.id)
+        }
+    }
+
+    func refreshAll() async {
+        await refreshManifest()
+        let screens = manifest.all
+        await withTaskGroup(of: Void.self) { group in
+            for s in screens { group.addTask { await self.refresh(s) } }
+        }
+    }
+
+    // MARK: - Network and cache
+
+    private func download(_ file: String) async -> Data? {
+        var request = URLRequest(url: Source.data.appendingPathComponent(file))
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 20
+        guard let result = try? await URLSession.shared.data(for: request),
+              (result.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return result.0
+    }
+
+    private func cacheURL(_ file: String) -> URL {
+        cacheDir.appendingPathComponent(file.replacingOccurrences(of: "/", with: "__"))
+    }
+
+    private func cached(_ file: String) -> Data? { try? Data(contentsOf: cacheURL(file)) }
+
+    private func save(_ data: Data, _ file: String) { try? data.write(to: cacheURL(file), options: .atomic) }
+}

@@ -1,0 +1,153 @@
+import Foundation
+
+/// A text cell that accepts a string, a number or null in the JSON,
+/// so that a small change in the data never breaks decoding.
+struct FlexString: Decodable, Hashable, Sendable {
+    let text: String
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { text = "" }
+        else if let s = try? c.decode(String.self) { text = s }
+        else if let d = try? c.decode(Double.self) {
+            text = d == d.rounded() ? String(Int(d)) : String(d)
+        }
+        else if let b = try? c.decode(Bool.self) { text = b ? "yes" : "no" }
+        else { text = "" }
+    }
+}
+
+extension Array where Element == FlexString {
+    subscript(safe i: Int) -> String { indices.contains(i) ? self[i].text : "" }
+}
+
+/// One basin outlook: data/outlook_<id>.json in the public repository.
+/// Every block is optional: a missing block is simply not shown.
+struct Outlook: Decodable, Sendable {
+    struct Meta: Decodable, Sendable {
+        let updated: String?
+        let dataTo: String?
+        let next: String?
+        enum CodingKeys: String, CodingKey { case updated, dataTo = "data_to", next }
+    }
+
+    struct Headline: Decodable, Sendable {
+        let label: String
+        let value: Double?
+        let change: Double?
+        let cur: Double?
+        let curLabel: String?
+        let range: [Double]?
+        enum CodingKeys: String, CodingKey { case label, value, change, cur, curLabel = "cur_label", range }
+    }
+
+    struct Tile: Hashable, Sendable { let label, value, sub: String }
+
+    struct Driver: Hashable, Sendable { let kind, title, text: String }
+
+    struct Link: Hashable, Sendable { let title, href: String }
+
+    struct Section: Decodable, Hashable, Sendable {
+        let title: String
+        let cols: [FlexString]
+        let rows: [[FlexString]]
+        let note: String?
+    }
+
+    struct BasinRow: Decodable, Hashable, Sendable {
+        let name: String
+        let cur: Double?
+        let next: Double?
+        let href: String?
+        let outlook: Bool?
+    }
+
+    let basin: String
+    let name: String
+    let page: String?
+    let meta: Meta?
+    let headline: Headline?
+    let tiles: [Tile]
+    let summary: [String]
+    let charts: [OutlookChart]
+    let lastYear: [String]
+    let drivers: [Driver]
+    let sections: [Section]
+    let links: [Link]
+    let method: String?
+    let basins: [BasinRow]
+
+    enum CodingKeys: String, CodingKey {
+        case basin, name, page, meta, headline, tiles, summary, charts
+        case lastYear = "last_year"
+        case drivers, sections, links, method, basins
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        basin = (try? c.decode(String.self, forKey: .basin)) ?? ""
+        name = (try? c.decode(String.self, forKey: .name)) ?? basin
+        page = try? c.decodeIfPresent(String.self, forKey: .page)
+        meta = try? c.decodeIfPresent(Meta.self, forKey: .meta)
+        headline = try? c.decodeIfPresent(Headline.self, forKey: .headline)
+        summary = (try? c.decodeIfPresent([String].self, forKey: .summary)) ?? []
+        charts = (try? c.decodeIfPresent([OutlookChart].self, forKey: .charts)) ?? []
+        lastYear = (try? c.decodeIfPresent([String].self, forKey: .lastYear)) ?? []
+        sections = (try? c.decodeIfPresent([Section].self, forKey: .sections)) ?? []
+        method = try? c.decodeIfPresent(String.self, forKey: .method)
+        basins = (try? c.decodeIfPresent([BasinRow].self, forKey: .basins)) ?? []
+
+        let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []
+        tiles = rawTiles.map { Tile(label: $0[safe: 0], value: $0[safe: 1], sub: $0[safe: 2]) }
+
+        let rawDrivers = (try? c.decodeIfPresent([[FlexString]].self, forKey: .drivers)) ?? []
+        drivers = rawDrivers.map { Driver(kind: $0[safe: 0], title: $0[safe: 1], text: $0[safe: 2]) }
+
+        let rawLinks = (try? c.decodeIfPresent([[FlexString]].self, forKey: .links)) ?? []
+        links = rawLinks.map { Link(title: $0[safe: 0], href: $0[safe: 1]) }
+    }
+}
+
+/// A bar chart as described in the JSON: groups on one axis, one bar per series.
+struct OutlookChart: Decodable, Hashable, Sendable {
+    struct Series: Hashable, Sendable { let name: String; let hex: String }
+    struct Group: Decodable, Hashable, Sendable {
+        let label: String
+        let vals: [Double?]
+    }
+    struct Point: Identifiable, Hashable, Sendable {
+        let group: String
+        let series: String
+        let value: Double
+        var id: String { group + "|" + series }
+    }
+
+    let title: String
+    let series: [Series]
+    let groups: [Group]
+    let note: String?
+    let sqrt: Bool
+    let dec: Int
+
+    enum CodingKeys: String, CodingKey { case title, series, groups, note, sqrt, dec }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        let raw = (try? c.decodeIfPresent([[FlexString]].self, forKey: .series)) ?? []
+        series = raw.map { Series(name: $0[safe: 0], hex: $0[safe: 1]) }
+        groups = (try? c.decodeIfPresent([Group].self, forKey: .groups)) ?? []
+        note = try? c.decodeIfPresent(String.self, forKey: .note)
+        sqrt = (try? c.decodeIfPresent(Bool.self, forKey: .sqrt)) ?? false
+        dec = (try? c.decodeIfPresent(Int.self, forKey: .dec)) ?? 1
+    }
+
+    var points: [Point] {
+        groups.flatMap { g in
+            g.vals.enumerated().compactMap { i, v in
+                guard let v, i < series.count else { return nil }
+                return Point(group: g.label, series: series[i].name, value: v)
+            }
+        }
+    }
+}
