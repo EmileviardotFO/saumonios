@@ -92,17 +92,19 @@ struct ContentView: View {
             Button {
                 withAnimation(.spring(duration: 0.45, bounce: 0.18)) { menuOpen = true }
             } label: {
+                let size: CGFloat = barFolded ? 32 : 44
                 Image("Logo").resizable().scaledToFill()
-                    .frame(width: 38, height: 38)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.6), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                    .animation(.spring(duration: 0.35), value: barFolded)
             }
             .accessibilityLabel("Open the menu")
             Spacer()
             Button { searching = true } label: {
-                Image(systemName: "magnifyingglass").font(.headline).foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
+                Image(systemName: "magnifyingglass").font(.headline).foregroundStyle(Color.primary)
+                    .frame(width: 40, height: 40)
                     .glassCircle()
             }
             .accessibilityLabel("Search")
@@ -125,33 +127,28 @@ struct ContentView: View {
 
 // MARK: - Header of each category
 
-/// Coloured header with the flag: you know at once you are in Norway, Chile...
+/// Light, centred title: flag, country, section. No coloured block: the colours stay on the key-figure card.
 struct CategoryBanner: View {
     let category: AppTab
     let section: Screen
     let colors: [Color]?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Spacer(minLength: 0)
-            HStack(alignment: .center, spacing: 12) {
-                Text(category.flag ?? "🐟").font(.system(size: 44))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(category.title).font(.system(size: 32, weight: .bold, design: .rounded))
-                    Text(section.title).font(.headline).opacity(0.85)
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                if let flag = category.flag, category.id != "news" {
+                    Text(flag).font(.system(size: 26))
                 }
+                Text(category.title).font(.system(size: 30, weight: .bold, design: .rounded))
             }
-            .foregroundStyle(.white)
+            if category.screens.count > 1 {
+                Text(section.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            }
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 22)
-        .padding(.top, 60)
-        .frame(maxWidth: .infinity, minHeight: 190, alignment: .bottomLeading)
-        .background(
-            LinearGradient(colors: colors ?? [.heroTop, .heroBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
-                .overlay(LinearGradient(colors: [.clear, Color.appBackground.opacity(0.25)], startPoint: .top, endPoint: .bottom))
-                .ignoresSafeArea(edges: .top)
-        )
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 58)
+        .padding(.bottom, 6)
     }
 }
 
@@ -172,9 +169,15 @@ struct SectionBar: View {
                 Button {
                     withAnimation(.snappy) { folded = false }
                 } label: {
-                    Text(category.flag ?? "☰").font(.system(size: 28))
-                        .frame(width: 58, height: 58)
-                        .glassCircle()
+                    Group {
+                        if category.id == "news" || category.id == "markets" || category.flag == nil {
+                            Image(systemName: category.icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.deep)
+                        } else {
+                            Text(category.flag ?? "").font(.system(size: 28))
+                        }
+                    }
+                    .frame(width: 58, height: 58)
+                    .glassCircle()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Show the sections")
@@ -256,7 +259,7 @@ struct SideMenu: View {
                 HStack(spacing: 12) {
                     Image("Logo").resizable().scaledToFill()
                         .frame(width: 46, height: 46)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Salmon Outlook").font(.title3.weight(.bold))
                         Text("Farmed salmon, worldwide").font(.caption).foregroundStyle(.secondary)
@@ -319,10 +322,14 @@ struct SideMenu: View {
     private func row(_ c: AppTab) -> some View {
         let on = c.id == selected
         return HStack(spacing: 14) {
-            Text(c.flag ?? "•").font(.system(size: 28))
-                .frame(width: 44, height: 44)
-                .background(on ? Color.deep.opacity(0.22) : Color.primary.opacity(0.06),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Group {
+                if c.id == "news" || c.id == "markets" {
+                    Image(systemName: c.icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(Color.deep)
+                } else {
+                    Text(c.flag ?? "•").font(.system(size: 26))
+                }
+            }
+            .frame(width: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(c.title).font(.body.weight(on ? .bold : .semibold))
                 Text(c.screens.map(\.title).joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
