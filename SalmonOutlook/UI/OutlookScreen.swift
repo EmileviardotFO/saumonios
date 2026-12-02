@@ -197,7 +197,14 @@ struct HeroCard: View {
                 .foregroundStyle(.white.opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .center, spacing: 12) {
-                if let v = headline.value {
+                if let v = headline.value, headline.signed == true {
+                    let t: Trend = v > 0.5 ? .up : v < -0.5 ? .down : .flat
+                    HStack(alignment: .center, spacing: 12) {
+                        Text(Fmt.change(v)).font(.system(size: 52, weight: .bold, design: .rounded))
+                            .minimumScaleFactor(0.6).lineLimit(1)
+                        TrendBadge(trend: t, color: .white.opacity(0.25), size: 44)
+                    }
+                } else if let v = headline.value {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(Fmt.number(v)).font(.system(size: 52, weight: .bold, design: .rounded))
                         if !unit.isEmpty {
@@ -240,7 +247,7 @@ struct HeroCard: View {
                         let label = e[safe: 0]
                         let value = e[safe: 1]
                         let sub = e[safe: 2]
-                        let t = Trend.compare(value, sub)
+                        let t = Trend.of(value) ?? Trend.compare(value, sub)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(label).font(.caption2.weight(.semibold)).opacity(0.85)
                                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)

@@ -40,7 +40,9 @@ struct Outlook: Decodable, Sendable {
         let range: [Double]?
         /// Other key figures shown in the same card: [label, value, comparison].
         let extras: [[FlexString]]?
-        enum CodingKeys: String, CodingKey { case label, value, change, cur, curLabel = "cur_label", range, extras }
+        /// The value is itself a change in % (shown with its sign).
+        let signed: Bool?
+        enum CodingKeys: String, CodingKey { case label, value, change, cur, curLabel = "cur_label", range, extras, signed }
     }
 
     struct Tile: Hashable, Sendable { let label, value, sub: String }
