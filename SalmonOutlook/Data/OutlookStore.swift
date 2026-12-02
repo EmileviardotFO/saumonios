@@ -23,7 +23,14 @@ struct AppTab: Identifiable, Hashable, Sendable, Decodable {
 /// The tabs and their screens. Comes from the data repository, so a new screen appears without an app update.
 struct Manifest: Decodable, Sendable {
     let tabs: [AppTab]
-    enum CodingKeys: String, CodingKey { case tabs = "categories" }
+    var alerts: [Screen] = []      // pages opened from a notification
+    enum CodingKeys: String, CodingKey { case tabs = "categories", alerts }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tabs = try c.decode([AppTab].self, forKey: .tabs)
+        alerts = (try? c.decodeIfPresent([Screen].self, forKey: .alerts)) ?? []
+    }
 
     /// Used before the first download, and offline if nothing was ever saved.
     static let fallback = Manifest(tabs: [
@@ -43,7 +50,7 @@ struct Manifest: Decodable, Sendable {
 
     init(tabs: [AppTab]) { self.tabs = tabs }
 
-    var all: [Screen] { tabs.flatMap(\.screens) }
+    var all: [Screen] { tabs.flatMap(\.screens) + alerts }
 
     /// Maps a link of the website to a screen of the app, when the app has one.
     func screen(forHref href: String) -> Screen? {
@@ -73,6 +80,8 @@ final class OutlookStore {
     private(set) var manifest: Manifest = .fallback
     private(set) var outlooks: [String: Outlook] = [:]
     private(set) var failed: Set<String> = []
+    /// Screen to open because the user tapped a notification.
+    var notificationScreenID: String? = nil
 
     private let cacheDir: URL = {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]

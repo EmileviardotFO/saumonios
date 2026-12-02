@@ -92,11 +92,17 @@ struct Outlook: Decodable, Sendable {
     let method: String?
     let basins: [BasinRow]
     let news: [NewsItem]
+    let notification: NotificationText?
+
+    struct NotificationText: Decodable, Hashable, Sendable {
+        let title: String
+        let body: String
+    }
 
     enum CodingKeys: String, CodingKey {
         case basin, name, page, intro, meta, headline, tiles, summary, charts
         case lastYear = "last_year"
-        case drivers, sections, links, method, basins, news
+        case drivers, sections, links, method, basins, news, notification
     }
 
     init(from decoder: Decoder) throws {
@@ -114,6 +120,7 @@ struct Outlook: Decodable, Sendable {
         method = try? c.decodeIfPresent(String.self, forKey: .method)
         basins = (try? c.decodeIfPresent([BasinRow].self, forKey: .basins)) ?? []
         news = (try? c.decodeIfPresent([NewsItem].self, forKey: .news)) ?? []
+        notification = try? c.decodeIfPresent(NotificationText.self, forKey: .notification)
 
         let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []
         tiles = rawTiles.map { Tile(label: $0[safe: 0], value: $0[safe: 1], sub: $0[safe: 2]) }

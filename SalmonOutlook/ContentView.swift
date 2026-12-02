@@ -64,6 +64,11 @@ struct ContentView: View {
                 } search: {
                     withAnimation(.snappy) { menuOpen = false }
                     searching = true
+                } test: {
+                    withAnimation(.snappy) { menuOpen = false }
+                    if let alert = store.manifest.alerts.first {
+                        Task { await Notifier.simulate(alert, store: store) }
+                    }
                 } close: {
                     withAnimation(.spring(duration: 0.45, bounce: 0.18)) { menuOpen = false }
                 }
@@ -82,8 +87,29 @@ struct ContentView: View {
         .sheet(isPresented: $searching) {
             SearchScreen { s in open(s) }
         }
+        // Page opened by tapping a notification: the whole report, ready to read
+        .sheet(item: notificationScreen) { s in
+            NavigationStack {
+                OutlookScreen(screen: s)
+                    .navigationTitle(store.outlook(s.id)?.name ?? s.title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Close") { store.notificationScreenID = nil }
+                        }
+                    }
+            }
+            .tint(.deep)
+        }
         .tint(.deep)
         .task { await store.refreshAll() }
+    }
+
+    private var notificationScreen: Binding<Screen?> {
+        Binding(
+            get: { store.notificationScreenID.flatMap { id in store.manifest.all.first { $0.id == id } } },
+            set: { store.notificationScreenID = $0?.id }
+        )
     }
 
     /// Logo (menu) top left, search top right, floating over the coloured header.
@@ -248,6 +274,7 @@ struct SideMenu: View {
     let selected: String
     let pick: (String) -> Void
     let search: () -> Void
+    let test: () -> Void
     let close: () -> Void
     @GestureState var drag: CGFloat = 0
 
@@ -297,6 +324,10 @@ struct SideMenu: View {
                 }
 
                 Divider().padding(.horizontal, 20)
+                Button(action: test) {
+                    Label("Try a notification (in 5 s)", systemImage: "bell.badge").font(.subheadline.weight(.medium))
+                }
+                .padding(.horizontal, 20).padding(.top, 16)
                 Link(destination: Source.site) {
                     Label("Open the website", systemImage: "safari").font(.subheadline.weight(.medium))
                 }
