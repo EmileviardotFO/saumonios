@@ -6,35 +6,39 @@ struct Screen: Identifiable, Hashable, Sendable, Decodable {
     let id: String          // "global", "no", "gb_mortality"...
     let title: String
     let file: String        // path under data/, e.g. "outlook_no.json" or "app/gb_mortality.json"
-    var section: String? = nil
     var icon: String? = nil
+    var intro: String? = nil   // plain-language explanation shown at the top of the screen
 }
 
-/// The list of screens. Comes from the data repository, so a new screen appears without an app update.
+/// One tab of the app bar: World, Norway, Chile, Prices, More.
+struct AppTab: Identifiable, Hashable, Sendable, Decodable {
+    let id: String
+    let title: String
+    let icon: String
+    let screens: [Screen]
+}
+
+/// The tabs and their screens. Comes from the data repository, so a new screen appears without an app update.
 struct Manifest: Decodable, Sendable {
-    let home: Screen
-    let basins: [Screen]
-    let more: [Screen]
+    let tabs: [AppTab]
 
     /// Used before the first download, and offline if nothing was ever saved.
-    static let fallback = Manifest(
-        home: Screen(id: "global", title: "World", file: "outlook_global.json"),
-        basins: [
-            Screen(id: "no", title: "Norway", file: "outlook_no.json"),
-            Screen(id: "cl", title: "Chile", file: "outlook_cl.json"),
-            Screen(id: "gb", title: "Scotland", file: "outlook_gb.json"),
-            Screen(id: "fo", title: "Faroe Islands", file: "outlook_fo.json"),
-            Screen(id: "ca", title: "Canada", file: "outlook_ca.json"),
-        ],
-        more: [])
+    static let fallback = Manifest(tabs: [
+        AppTab(id: "world", title: "World", icon: "globe.europe.africa.fill",
+               screens: [Screen(id: "global", title: "Overview", file: "outlook_global.json")]),
+        AppTab(id: "norway", title: "Norway", icon: "n.circle.fill",
+               screens: [Screen(id: "no", title: "Outlook", file: "outlook_no.json")]),
+        AppTab(id: "chile", title: "Chile", icon: "c.circle.fill",
+               screens: [Screen(id: "cl", title: "Outlook", file: "outlook_cl.json")]),
+        AppTab(id: "more", title: "More", icon: "square.grid.2x2.fill",
+               screens: [Screen(id: "gb", title: "Scotland · Outlook", file: "outlook_gb.json"),
+                         Screen(id: "fo", title: "Faroe Islands · Outlook", file: "outlook_fo.json"),
+                         Screen(id: "ca", title: "Canada · Outlook", file: "outlook_ca.json")]),
+    ])
 
-    init(home: Screen, basins: [Screen], more: [Screen]) {
-        self.home = home
-        self.basins = basins
-        self.more = more
-    }
+    init(tabs: [AppTab]) { self.tabs = tabs }
 
-    var all: [Screen] { [home] + basins + more }
+    var all: [Screen] { tabs.flatMap(\.screens) }
 
     /// Maps a link of the website to a screen of the app, when the app has one.
     func screen(forHref href: String) -> Screen? {

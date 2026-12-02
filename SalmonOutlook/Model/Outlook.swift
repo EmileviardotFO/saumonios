@@ -65,6 +65,7 @@ struct Outlook: Decodable, Sendable {
     let basin: String
     let name: String
     let page: String?
+    let intro: String?
     let meta: Meta?
     let headline: Headline?
     let tiles: [Tile]
@@ -78,7 +79,7 @@ struct Outlook: Decodable, Sendable {
     let basins: [BasinRow]
 
     enum CodingKeys: String, CodingKey {
-        case basin, name, page, meta, headline, tiles, summary, charts
+        case basin, name, page, intro, meta, headline, tiles, summary, charts
         case lastYear = "last_year"
         case drivers, sections, links, method, basins
     }
@@ -88,6 +89,7 @@ struct Outlook: Decodable, Sendable {
         basin = (try? c.decode(String.self, forKey: .basin)) ?? ""
         name = (try? c.decode(String.self, forKey: .name)) ?? basin
         page = try? c.decodeIfPresent(String.self, forKey: .page)
+        intro = try? c.decodeIfPresent(String.self, forKey: .intro)
         meta = try? c.decodeIfPresent(Meta.self, forKey: .meta)
         headline = try? c.decodeIfPresent(Headline.self, forKey: .headline)
         summary = (try? c.decodeIfPresent([String].self, forKey: .summary)) ?? []

@@ -4,12 +4,19 @@ import SwiftUI
 /// A new chart, driver, table or link added to the JSON appears here without an app update.
 struct OutlookScreen: View {
     let screen: Screen
+    var chips: AnyView? = nil
     @Environment(OutlookStore.self) private var store
 
     var body: some View {
         ScrollView {
+            if let chips {
+                chips.padding(.top, 4)
+            }
             if let o = store.outlook(screen.id) {
                 VStack(alignment: .leading, spacing: 24) {
+                    if let intro = screen.intro ?? o.intro, !intro.isEmpty {
+                        IntroCard(text: intro)
+                    }
                     FreshnessLine(meta: o.meta, failed: store.failed.contains(screen.id))
                     if let h = o.headline { HeroCard(headline: h) }
                     if !o.tiles.isEmpty { TilesGrid(tiles: o.tiles, unit: Fmt.unit(in: o.headline?.label ?? "")) }
@@ -67,6 +74,35 @@ struct OutlookScreen: View {
 }
 
 // MARK: - Containers
+
+/// "In short": what this screen measures and why it matters, in plain words.
+struct IntroCard: View {
+    let text: String
+    @State private var open = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                HStack {
+                    Label("In short", systemImage: "lightbulb.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Color.deep)
+                    Spacer()
+                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+            if open {
+                Text(text).font(.callout).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.deep.opacity(0.10), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
 
 struct Card<Content: View>: View {
     @ViewBuilder var content: Content

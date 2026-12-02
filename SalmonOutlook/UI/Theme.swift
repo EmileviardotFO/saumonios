@@ -78,6 +78,8 @@ enum Fmt {
         if l.contains("thousand tonnes") || l.contains(" kt") { return "kt" }
         if l.contains("million") { return "M" }
         if l.contains("$/kg") { return "$/kg" }
+        if l.contains("nok/kg") { return "NOK/kg" }
+        if l.contains("°c") { return "°C" }
         if l.contains("% of") || l.hasSuffix(" %") || l.contains(", %") { return "%" }
         if l.contains("tonnes") { return "t" }
         return ""
