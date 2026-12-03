@@ -348,3 +348,91 @@ struct FlatFlag: View {
         }
     }
 }
+
+// MARK: - Product icons (drawn, flat): whole fish, fillet with its fat lines, frozen = same with a snowflake
+
+struct ProductIcon: View {
+    let kind: String          // fresh_whole, frozen_whole, fresh_fillet, frozen_fillet, smoked, prepared, coho, coho_frozen
+    var size: CGFloat = 30
+
+    private var frozen: Bool { kind.hasPrefix("frozen") || kind == "coho_frozen" }
+    private var base: String {
+        switch kind {
+        case "frozen_whole": return "fresh_whole"
+        case "frozen_fillet": return "fresh_fillet"
+        case "coho_frozen": return "coho"
+        default: return kind
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Canvas { ctx, sz in draw(&ctx, sz) }
+                .frame(width: size * 1.25, height: size * 0.85)
+            if frozen {
+                Image(systemName: "snowflake")
+                    .font(.system(size: size * 0.32, weight: .bold))
+                    .foregroundStyle(Color(red: 0.18, green: 0.47, blue: 0.82))
+                    .padding(2)
+                    .background(Circle().fill(Color.card))
+                    .overlay(Circle().stroke(Color(red: 0.18, green: 0.47, blue: 0.82).opacity(0.35), lineWidth: 0.75))
+                    .offset(x: -size * 0.12, y: -size * 0.14)
+            }
+        }
+        .accessibilityLabel(kind.replacingOccurrences(of: "_", with: " "))
+    }
+
+    private func draw(_ ctx: inout GraphicsContext, _ sz: CGSize) {
+        let W = sz.width, H = sz.height
+        let salmon = Color(red: 0.95, green: 0.55, blue: 0.40)
+        let smoked = Color(red: 0.84, green: 0.38, blue: 0.24)
+        switch base {
+        case "fresh_fillet", "smoked", "prepared":
+            // A fillet: thick rounded end on the left, tapering to the tail on the right
+            var f = Path()
+            f.move(to: CGPoint(x: W * 0.06, y: H * 0.42))
+            f.addCurve(to: CGPoint(x: W * 0.96, y: H * 0.40), control1: CGPoint(x: W * 0.20, y: H * 0.02), control2: CGPoint(x: W * 0.70, y: H * 0.12))
+            f.addCurve(to: CGPoint(x: W * 0.10, y: H * 0.80), control1: CGPoint(x: W * 0.72, y: H * 0.86), control2: CGPoint(x: W * 0.30, y: H * 1.02))
+            f.addCurve(to: CGPoint(x: W * 0.06, y: H * 0.42), control1: CGPoint(x: W * 0.00, y: H * 0.70), control2: CGPoint(x: W * 0.00, y: H * 0.52))
+            f.closeSubpath()
+            ctx.fill(f, with: .color(base == "smoked" ? smoked : salmon))
+            // the white fat lines, slanted like on a real fillet
+            var g = ctx
+            g.clip(to: f)
+            for i in 0..<5 {
+                let x0 = W * (0.20 + CGFloat(i) * 0.15)
+                var l = Path()
+                l.move(to: CGPoint(x: x0, y: H * 0.05))
+                l.addQuadCurve(to: CGPoint(x: x0 - W * 0.08, y: H * 0.98), control: CGPoint(x: x0 + W * 0.06, y: H * 0.5))
+                g.stroke(l, with: .color(.white.opacity(base == "smoked" ? 0.55 : 0.8)), lineWidth: max(1, H * 0.06))
+            }
+            if base == "prepared" {
+                // cut into portions
+                for x in [0.38, 0.66] {
+                    var c = Path(); c.move(to: CGPoint(x: W * x, y: 0)); c.addLine(to: CGPoint(x: W * x, y: H))
+                    g.stroke(c, with: .color(Color.card), lineWidth: max(1.5, W * 0.05))
+                }
+            }
+        default:
+            // A whole salmon: body, tail, eye; coho in its silver-pink
+            let body = base == "coho" ? Color(red: 0.70, green: 0.50, blue: 0.56) : Color(red: 0.45, green: 0.55, blue: 0.62)
+            var b = Path()
+            b.move(to: CGPoint(x: W * 0.04, y: H * 0.52))
+            b.addCurve(to: CGPoint(x: W * 0.74, y: H * 0.50), control1: CGPoint(x: W * 0.22, y: H * 0.08), control2: CGPoint(x: W * 0.56, y: H * 0.14))
+            b.addCurve(to: CGPoint(x: W * 0.04, y: H * 0.52), control1: CGPoint(x: W * 0.56, y: H * 0.92), control2: CGPoint(x: W * 0.22, y: H * 0.92))
+            b.closeSubpath()
+            ctx.fill(b, with: .color(body))
+            var t = Path()
+            t.move(to: CGPoint(x: W * 0.70, y: H * 0.50))
+            t.addLine(to: CGPoint(x: W * 0.97, y: H * 0.22))
+            t.addQuadCurve(to: CGPoint(x: W * 0.97, y: H * 0.80), control: CGPoint(x: W * 0.88, y: H * 0.51))
+            t.closeSubpath()
+            ctx.fill(t, with: .color(body))
+            // salmon-coloured belly line
+            var s = ctx
+            s.clip(to: b)
+            s.fill(Path(CGRect(x: 0, y: H * 0.56, width: W, height: H * 0.10)), with: .color(salmon.opacity(0.9)))
+            ctx.fill(Path(ellipseIn: CGRect(x: W * 0.15, y: H * 0.36, width: H * 0.11, height: H * 0.11)), with: .color(.white))
+        }
+    }
+}

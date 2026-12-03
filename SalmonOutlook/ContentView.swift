@@ -48,6 +48,7 @@ struct ContentView: View {
                     .toolbar(.hidden, for: .navigationBar)
                     .navigationDestination(for: Screen.self) { s in
                         OutlookScreen(screen: s, header: AnyView(PageTitle(screen: s)), colors: colors)
+                            .id(s.id)
                             .toolbar(.hidden, for: .navigationBar)
                     }
             }
@@ -127,7 +128,9 @@ struct ContentView: View {
         // Swipe from left to right anywhere to open the menu
         .simultaneousGesture(
             DragGesture(minimumDistance: 24).onEnded { v in
-                guard !menuOpen, v.translation.width > 70, abs(v.translation.height) < 60 else { return }
+                // not from the bottom bar: sliding along it changes section
+                guard !menuOpen, v.translation.width > 70, abs(v.translation.height) < 60,
+                      v.startLocation.y < UIScreen.main.bounds.height - 130 else { return }
                 if pushed.isEmpty {
                     withAnimation(.spring(duration: 0.45, bounce: 0.18)) { menuOpen = true }
                 } else {
@@ -268,6 +271,66 @@ struct CategoryBanner: View {
 
 // MARK: - Bottom bar
 
+/// The sections of the bar, App Store style: the selected one sits in a bubble that slides to the next one
+/// with a spring; slide your finger along the bar, the bubble follows, and the section under it opens on release.
+struct SlidingTabs: View {
+    let screens: [Screen]
+    let selected: String
+    let tint: Color
+    let select: (String) -> Void
+    @State var dragX: CGFloat? = nil
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width / CGFloat(max(screens.count, 1))
+            let selIndex = screens.firstIndex { $0.id == selected } ?? 0
+            let hover = dragX.map { min(max(Int($0 / w), 0), screens.count - 1) }
+            let shown = hover ?? selIndex
+            ZStack(alignment: .leading) {
+                // the bubble
+                Capsule()
+                    .fill(tint.opacity(dragX == nil ? 0.16 : 0.24))
+                    .frame(width: w - 8, height: geo.size.height - 8)
+                    .scaleEffect(dragX == nil ? 1 : 1.08)
+                    .offset(x: CGFloat(shown) * w + 4)
+                    .animation(.spring(response: 0.35, dampingFraction: 0.72), value: shown)
+                    .animation(.spring(response: 0.3, dampingFraction: 0.7), value: dragX == nil)
+                HStack(spacing: 0) {
+                    ForEach(Array(screens.enumerated()), id: \.element.id) { i, s in
+                        let on = i == shown
+                        VStack(spacing: 3) {
+                            Image(systemName: s.icon ?? "circle")
+                                .font(.system(size: 19, weight: on ? .bold : .regular))
+                                .symbolVariant(on ? .fill : .none)
+                                .scaleEffect(on && dragX != nil ? 1.12 : 1)
+                            Text(s.title).font(.system(size: 10, weight: on ? .bold : .medium)).lineLimit(1)
+                        }
+                        .foregroundStyle(on ? tint : Color.primary.opacity(0.75))
+                        .frame(width: w, height: geo.size.height)
+                        .contentShape(Rectangle())
+                        .animation(.snappy, value: on)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { v in dragX = v.location.x }
+                    .onEnded { v in
+                        let i = min(max(Int(v.location.x / w), 0), screens.count - 1)
+                        dragX = nil
+                        if screens[i].id != selected {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { select(screens[i].id) }
+                        }
+                    }
+            )
+            .sensoryFeedback(.selection, trigger: hover)
+        }
+        .frame(height: 58)
+        .padding(.horizontal, 6)
+    }
+}
+
 /// Section bar: centred at the bottom like the iPhone tab bar; while scrolling down it folds into a round
 /// button on the right with the country's flag. Touch the flag to unfold it.
 struct SectionBar: View {
@@ -303,35 +366,10 @@ struct SectionBar: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Show the sections")
             } else {
-                HStack(spacing: 0) {
-                    ForEach(category.screens) { s in
-                        let on = s.id == selected
-                        Button { select(s.id) } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: s.icon ?? "circle")
-                                    .font(.system(size: 19, weight: on ? .bold : .regular))
-                                    .symbolVariant(on ? .fill : .none)
-                                Text(s.title).font(.system(size: 10, weight: on ? .bold : .medium)).lineLimit(1)
-                            }
-                            .foregroundStyle(on ? (tint ?? Color.deep) : Color.primary.opacity(0.75))
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .background {
-                                // The selected section sits in a soft bubble, like Instagram
-                                if on {
-                                    Capsule().fill((tint ?? Color.deep).opacity(0.16))
-                                        .padding(.horizontal, 2)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .frame(maxWidth: 420)
-                .background(Capsule().fill((tint ?? .clear).opacity(0.15)))
-                .glassCapsule()
+                SlidingTabs(screens: category.screens, selected: selected, tint: tint ?? Color.deep, select: select)
+                    .frame(maxWidth: 420)
+                    .background(Capsule().fill((tint ?? .clear).opacity(0.15)))
+                    .glassCapsule()
                 .frame(maxWidth: .infinity)
             }
         }

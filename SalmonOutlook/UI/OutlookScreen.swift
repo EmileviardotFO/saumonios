@@ -106,7 +106,7 @@ struct OutlookScreen: View {
         .background(Color.appBackground.ignoresSafeArea())
         .refreshable { await store.refresh(screen) }
         .sheet(item: $detail) { d in DetailSheet(detail: d) }
-        .task { await store.refresh(screen) }
+        .task(id: screen.id) { await store.refresh(screen) }
     }
 }
 
@@ -500,7 +500,9 @@ struct RankingList: View {
     /// One product of a country (or one country of a product): small, under the main line.
     private func partLine(_ p: Outlook.Ranking.Part) -> some View {
         HStack(spacing: 8) {
-            if let icon = p.icon {
+            if let icon = p.icon, icon.hasPrefix("p:") {
+                ProductIcon(kind: String(icon.dropFirst(2)), size: 18).frame(width: 26)
+            } else if let icon = p.icon {
                 Image(systemName: icon).font(.caption.weight(.semibold)).foregroundStyle(Color.deep).frame(width: 22)
             } else if let code = p.code {
                 CountryMark(code: code, size: 16)
@@ -529,7 +531,9 @@ struct RankingList: View {
 
     private func mainLine(_ row: Outlook.Ranking.Row, link: Bool, chart: Bool) -> some View {
         HStack(spacing: 10) {
-            if let icon = row.icon {
+            if let icon = row.icon, icon.hasPrefix("p:") {
+                ProductIcon(kind: String(icon.dropFirst(2)), size: 28).frame(width: 36)
+            } else if let icon = row.icon {
                 Image(systemName: icon).font(.callout.weight(.semibold)).foregroundStyle(Color.deep)
                     .frame(width: 32, height: 26)
                     .background(Color.deep.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
