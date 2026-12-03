@@ -106,6 +106,36 @@ struct Outlook: Decodable, Sendable {
     let look: Look?
     let seaMap: SeaMap?
     let introTitle: String?
+    let brief: Brief?
+
+    /// "The week in brief" on the home page.
+    struct Brief: Decodable, Hashable, Sendable {
+        struct Story: Decodable, Hashable, Sendable {
+            let title: String
+            let tags: [String]?
+            let why: String?
+            let n: Int?
+            let sources: String?
+            let url: String?
+            let lang: String?
+            let translated: Bool?
+        }
+        struct Change: Decodable, Hashable, Sendable {
+            let basin: String?
+            let code: String?
+            let status: String?
+            let text: String
+            let screen: Screen?
+            let url: String?
+        }
+        struct Price: Decodable, Hashable, Sendable { let text: String; let label: String? }
+        struct Coming: Decodable, Hashable, Sendable { let when: String; let what: String }
+        let week: String?
+        let stories: [Story]
+        let changes: [Change]
+        let price: Price?
+        let coming: [Coming]
+    }
     let tileMeta: [TileMeta?]
 
     /// Sea temperature: one point per farming zone, and the gap with normal over 12 months.
@@ -212,7 +242,7 @@ struct Outlook: Decodable, Sendable {
         case drivers, sections, links, method, basins, news, notification
         case priceTable = "price_table"
         case details, rankings, look, subpages
-        case seaMap = "map", tileMeta = "tile_meta", introTitle = "intro_title"
+        case seaMap = "map", tileMeta = "tile_meta", introTitle = "intro_title", brief
     }
 
     init(from decoder: Decoder) throws {
@@ -238,6 +268,7 @@ struct Outlook: Decodable, Sendable {
         subpages = (try? c.decodeIfPresent([Screen].self, forKey: .subpages)) ?? []
         seaMap = try? c.decodeIfPresent(SeaMap.self, forKey: .seaMap)
         introTitle = try? c.decodeIfPresent(String.self, forKey: .introTitle)
+        brief = try? c.decodeIfPresent(Brief.self, forKey: .brief)
         tileMeta = (try? c.decodeIfPresent([TileMeta?].self, forKey: .tileMeta)) ?? []
 
         let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []

@@ -11,13 +11,16 @@ struct OutlookScreen: View {
     @State var detail: DetailCharts? = nil
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             if let header {
                 header
             }
             if let o = store.outlook(screen.id) {
                 VStack(alignment: .leading, spacing: 24) {
-                    if let intro = screen.intro ?? o.intro, !intro.isEmpty {
+                    if let b = o.brief {
+                        BriefView(brief: b) { withAnimation(.snappy) { proxy.scrollTo("news", anchor: .top) } }
+                    } else if let intro = screen.intro ?? o.intro, !intro.isEmpty {
                         IntroCard(text: intro, title: o.introTitle ?? "In short")
                     }
                     FreshnessLine(meta: o.meta, failed: store.failed.contains(screen.id), info: o.method)
@@ -54,7 +57,7 @@ struct OutlookScreen: View {
                             }
                         }
                     }
-                    if !o.news.isEmpty { NewsFeed(items: o.news) }
+                    if !o.news.isEmpty { NewsFeed(items: o.news).id("news") }
                     if !o.basins.isEmpty {
                         BasinsBlock(rows: o.basins, unit: Fmt.unit(in: o.headline?.label ?? ""))
                     }
@@ -106,6 +109,7 @@ struct OutlookScreen: View {
         .background(Color.appBackground.ignoresSafeArea())
         .refreshable { await store.refresh(screen) }
         .sheet(item: $detail) { d in DetailSheet(detail: d) }
+        }
         .task(id: screen.id) { await store.refresh(screen) }
     }
 }
@@ -778,6 +782,15 @@ struct NewsFeed: View {
     @State var translated: [String: String] = [:]
     @State var limit = 10
 
+    /// Articles not in English open through Google Translate, as on the website (Google News links stay as they are).
+    static func link(_ item: Outlook.NewsItem) -> URL? {
+        guard let lang = item.lang, lang != "en", !item.url.contains("news.google."),
+              let enc = item.url.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
+            return URL(string: item.url)
+        }
+        return URL(string: "https://translate.google.com/translate?sl=auto&tl=en&u=" + enc)
+    }
+
     private var countries: [String] {
         var seen: [String] = []
         for i in items { if let b = i.basin, !seen.contains(b) { seen.append(b) } }
@@ -804,7 +817,7 @@ struct NewsFeed: View {
                 chips(themes, selection: $theme) { $0 }
             }
             ForEach(Array(shown.prefix(limit))) { item in
-                if let url = URL(string: item.url) {
+                if let url = NewsFeed.link(item) {
                     Link(destination: url) { NewsRow(item: item, title: translated[item.url] ?? item.title) }
                         .buttonStyle(.plain)
                 }
