@@ -353,7 +353,7 @@ struct SectionBar: View {
                     withAnimation(.snappy) { folded = false }
                 } label: {
                     Group {
-                        if ["home", "news", "markets"].contains(category.id) || category.flag == nil {
+                        if ["home", "news", "markets", "biology"].contains(category.id) || category.flag == nil {
                             Image(systemName: category.icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.deep)
                         } else {
                             CountryMark(code: Fmt.code(category.flag) ?? "•", size: 30)
@@ -459,6 +459,7 @@ struct SideMenu: View {
                             if c.id == "markets" { header("Markets") }
                             else if c.id == "news" { header("News") }
                             else if c.id == "norway" { header("Basins") }
+                            else if c.id == "biology" { header("Biology") }
                             Button { pick(c.id) } label: { row(c) }.buttonStyle(.plain)
                         }
                     }
@@ -497,7 +498,7 @@ struct SideMenu: View {
         let on = c.id == selected
         return HStack(spacing: 14) {
             Group {
-                if ["home", "news", "markets"].contains(c.id) {
+                if ["home", "news", "markets", "biology"].contains(c.id) {
                     Image(systemName: c.icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(Color.deep)
                 } else {
                     CountryMark(code: Fmt.code(c.flag) ?? "•", size: 26)
