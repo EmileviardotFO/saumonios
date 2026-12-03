@@ -50,6 +50,22 @@ struct GenData: Decodable, Hashable, Sendable {
         var id: Int { po }
     }
 
+    /// Farmers: expected harvest of the next two months and its size mix (site model, big_fish.json).
+    struct Farmer: Decodable, Hashable, Sendable {
+        let co: String
+        let harvestT: Double?; let t5: Double?; let t6: Double?; let s5: Double?
+        let sites: Int?; let age: Double?; let cycle: Double?; let due: Int?; let mtb: Double?; let pd: Int?; let ila: Int?
+        enum CodingKeys: String, CodingKey { case co, harvestT = "harvest_t", t5, t6, s5, sites, age, cycle, due, mtb, pd, ila }
+    }
+    struct FarmerTotals: Decodable, Hashable, Sendable {
+        let harvestT: Double?; let t5: Double?; let t6: Double?; let lyT5: Double?; let lyT6: Double?
+        enum CodingKeys: String, CodingKey { case harvestT = "harvest_t", t5, t6, lyT5 = "ly_t5", lyT6 = "ly_t6" }
+    }
+    struct Farmers: Decodable, Hashable, Sendable {
+        let span: String; let byZone: [String: [Farmer]]; let norway: FarmerTotals?; let note: String
+        enum CodingKeys: String, CodingKey { case span, byZone = "by_zone", norway, note }
+    }
+
     struct Factor: Decodable, Hashable, Sendable { let dir: String; let label: String; let value: String; let why: String }
 
     let register: String?
@@ -69,9 +85,10 @@ struct GenData: Decodable, Hashable, Sendable {
     let map: ZoneMap?
     let zones: [Zone]
     let factors: [Factor]
+    let farmers: Farmers?
 
     enum CodingKeys: String, CodingKey {
-        case register, old, new, insight, six, five, reliability, misses, grades, smolt, tgc, growth, map, zones, factors
+        case register, old, new, insight, six, five, reliability, misses, grades, smolt, tgc, growth, map, zones, factors, farmers
         case spanRecent = "span_recent", whatIs6kg = "what_is_6kg"
     }
 
@@ -94,5 +111,6 @@ struct GenData: Decodable, Hashable, Sendable {
         map = try? c.decodeIfPresent(ZoneMap.self, forKey: .map)
         zones = (try? c.decode([Zone].self, forKey: .zones)) ?? []
         factors = (try? c.decode([Factor].self, forKey: .factors)) ?? []
+        farmers = try? c.decodeIfPresent(Farmers.self, forKey: .farmers)
     }
 }

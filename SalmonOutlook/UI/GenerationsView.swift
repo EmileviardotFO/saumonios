@@ -68,7 +68,13 @@ struct GenerationsView: View {
                 GenCard { GrowthChart(growth: g) }
             }
             if !gen.tgc.isEmpty {
-                GenCard { TGCChart(months: gen.tgc) }
+                GenCard {
+                    TGCChart(months: gen.tgc)
+                    if !gen.zones.isEmpty {
+                        Divider().padding(.vertical, 4)
+                        ZoneRanking(gen: gen)
+                    }
+                }
             }
             if !gen.zones.isEmpty {
                 GenCard { ZonesBlock(gen: gen) }
@@ -382,29 +388,172 @@ private struct TGCChart: View {
 
 private struct ZonesBlock: View {
     let gen: GenData
-    @State private var sel = 6
+    @State private var sel = 0
     @State private var ytd = false
+    @State private var allFarmers = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CardTitle(title: "Zones", note: "G\(gen.old) · tap a zone")
+            HStack {
+                CardTitle(title: "Zones", note: "G\(gen.old) · tap a zone")
+                Spacer()
+                Button { withAnimation(.snappy) { sel = 0 } } label: {
+                    Text("All Norway").font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(sel == 0 ? GC.dark : Color.clear, in: Capsule())
+                        .foregroundStyle(sel == 0 ? Color.white : Color.primary)
+                        .overlay(Capsule().stroke(GC.grey2, lineWidth: 0.6))
+                }
+                .buttonStyle(.plain)
+            }
             Picker("", selection: $ytd) {
                 Text(gen.spanRecent).tag(false)
                 Text("So far this year").tag(true)
             }
             .pickerStyle(.segmented)
-            ZoneRanking(gen: gen, ytd: ytd)
-            if let m = gen.map { ZoneMapView(map: m, zone: zone, sel: $sel, ytd: ytd) }
-            if let z = zone { ZoneCard(zone: z, ytd: ytd, span: ytd ? "so far this year" : gen.spanRecent) }
+            if let z = zone {
+                Text(z.name).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                HStack(alignment: .top, spacing: 10) {
+                    if let m = gen.map {
+                        ZoneMapView(map: m, sel: $sel).frame(width: 150)
+                    }
+                    ZoneFigures(zone: z, ytd: ytd, span: ytd ? "since Jan" : gen.spanRecent)
+                }
+            }
+            if let f = gen.farmers, let rows = f.byZone[String(sel)], !rows.isEmpty {
+                Divider().padding(.vertical, 2)
+                FarmerList(rows: rows, span: f.span, note: f.note, all: $allFarmers)
+            }
         }
     }
 
     private var zone: GenData.Zone? { gen.zones.first { $0.po == sel } ?? gen.zones.first }
 }
 
+/// Every figure of a zone, in a compact list beside the map.
+private struct ZoneFigures: View {
+    let zone: GenData.Zone
+    let ytd: Bool
+    let span: String
+
+    var body: some View {
+        let p = ytd ? zone.ytd : zone.recent
+        VStack(alignment: .leading, spacing: 6) {
+            head("Fish")
+            row("Fish left", zone.fish, "M", 1, good: 1)
+            row("Avg weight", zone.w, "kg", 2, good: 1)
+            head("Big fish")
+            row("Above 5 kg", zone.s5, "%", 0, good: 1, points: true)
+            row("Stock 6 kg+", zone.s6kt, "kt", 1, good: 1)
+            head("Growth, \(span)")
+            row("TGC", p.tgc, "", 2, good: 1)
+            row("Sea temp.", p.temp, "°C", 1, good: 0, points: true)
+            head("Losses and time, \(span)")
+            row("Mortality", p.mort, "%", 1, good: -1, points: true)
+            row("Age at harvest", p.hage, "mo", 1, good: 0, points: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func head(_ t: String) -> some View {
+        Text(t.uppercased()).font(.system(size: 9, weight: .bold)).foregroundStyle(GC.blue).padding(.top, 3)
+    }
+
+    /// good: 1 = higher is better, -1 = lower is better, 0 = neutral
+    private func row(_ label: String, _ v: [Double?], _ u: String, _ d: Int, good: Int, points: Bool = false) -> some View {
+        let a = v.first ?? nil, b = v.count > 1 ? v[1] : nil
+        var chg = "", col: Color = .secondary
+        if let a, let b {
+            let diff = a - b
+            if points { chg = (diff >= 0 ? "+" : "") + String(format: "%.\(max(d, 1))f", diff) + (u == "%" ? " pt" : u.isEmpty ? "" : " \(u)") }
+            else if b != 0 { chg = signed((a / b - 1) * 100) }
+            col = good == 0 ? .secondary : ((diff >= 0) == (good > 0) ? GC.up : GC.down)
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(label).font(.system(size: 10)).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(a.map { String(format: "%.\(d)f", $0) + (u.isEmpty ? "" : " \(u)") } ?? "–")
+                    .font(.system(size: 15, weight: .bold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                if !chg.isEmpty {
+                    Text(chg).font(.system(size: 10, weight: .semibold).monospacedDigit()).foregroundStyle(col).lineLimit(1)
+                }
+            }
+        }
+    }
+}
+
+/// Farmers of the zone: expected harvest of the next two months, and how much of it is big fish.
+private struct FarmerList: View {
+    let rows: [GenData.Farmer]
+    let span: String
+    let note: String
+    @Binding var all: Bool
+
+    var body: some View {
+        let shown = all ? rows : Array(rows.prefix(6))
+        let mx = rows.compactMap(\.harvestT).max() ?? 1
+        VStack(alignment: .leading, spacing: 8) {
+            CardTitle(title: "Farmers, expected harvest", note: "\(span), tonnes, sorted by 5 kg+")
+            ForEach(shown, id: \.co) { f in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(f.co).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if (f.pd ?? 0) + (f.ila ?? 0) > 0 {
+                            Text(((f.pd ?? 0) > 0 ? "PD " : "") + ((f.ila ?? 0) > 0 ? "ILA" : ""))
+                                .font(.system(size: 9, weight: .bold)).foregroundStyle(GC.down)
+                                .padding(.horizontal, 5).padding(.vertical, 1).background(GC.down.opacity(0.12), in: Capsule())
+                        }
+                        Spacer()
+                        Text(f.s5.map { String(format: "%.0f %% 5 kg+", $0) } ?? "").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(GC.blue)
+                    }
+                    GeometryReader { geo in
+                        let w = geo.size.width * CGFloat((f.harvestT ?? 0) / mx)
+                        let h = max(f.harvestT ?? 1, 1)
+                        HStack(spacing: 0) {
+                            Rectangle().fill(GC.grey1).frame(width: w * CGFloat(max(0, h - (f.t5 ?? 0)) / h))
+                            Rectangle().fill(GC.light).frame(width: w * CGFloat(max(0, (f.t5 ?? 0) - (f.t6 ?? 0)) / h))
+                            Rectangle().fill(GC.dark).frame(width: w * CGFloat((f.t6 ?? 0) / h))
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                    }
+                    .frame(height: 8)
+                    HStack(spacing: 10) {
+                        stat("Harvest", f.harvestT.map { String(format: "%.0f t", $0) })
+                        stat("5 kg+", f.t5.map { String(format: "%.0f t", $0) })
+                        stat("6 kg+", f.t6.map { String(format: "%.0f t", $0) })
+                        stat("Sites", f.sites.map(String.init))
+                        stat("Age", f.age.map { String(format: "%.1f mo", $0) })
+                        stat("Cycle", f.cycle.map { String(format: "%.1f mo", $0) })
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            if rows.count > 6 {
+                Button(all ? "Show fewer" : "Show all \(rows.count) farmers") { withAnimation(.snappy) { all.toggle() } }
+                    .font(.caption.weight(.semibold))
+            }
+            HStack(spacing: 12) {
+                legend(GC.grey1, "Under 5 kg"); legend(GC.light, "5–6 kg"); legend(GC.dark, "6 kg+")
+            }
+            Text(note).font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    private func stat(_ l: String, _ v: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(l).font(.system(size: 9)).foregroundStyle(.secondary)
+            Text(v ?? "–").font(.system(size: 11, weight: .semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+        }
+    }
+
+    private func legend(_ c: Color, _ t: String) -> some View {
+        HStack(spacing: 4) { RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 9, height: 9); Text(t).font(.caption2).foregroundStyle(.secondary) }
+    }
+}
+
 private struct ZoneRanking: View {
     let gen: GenData
-    let ytd: Bool
+    @State private var ytd = false
     var body: some View {
         let rows = gen.zones.filter { $0.po > 0 }.compactMap { z -> (GenData.Zone, Double, Double?)? in
             let p = ytd ? z.ytd : z.recent
@@ -413,7 +562,12 @@ private struct ZoneRanking: View {
         }.sorted { $0.1 > $1.1 }
         let mx = max(3.4, rows.map(\.1).max() ?? 3.4)
         VStack(alignment: .leading, spacing: 7) {
-            Text("Zones ranked by TGC (bar: this year · tick: a year earlier)").font(.caption).foregroundStyle(.secondary)
+            CardTitle(title: "Zones ranked by TGC", note: "G\(gen.old), bar: this year · tick: a year earlier")
+            Picker("", selection: $ytd) {
+                Text(gen.spanRecent).tag(false)
+                Text("So far this year").tag(true)
+            }
+            .pickerStyle(.segmented)
             ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
@@ -445,41 +599,26 @@ private struct ZoneRanking: View {
 
 private struct ZoneMapView: View {
     let map: GenData.ZoneMap
-    let zone: GenData.Zone?
     @Binding var sel: Int
-    let ytd: Bool
 
     var body: some View {
         let bw = map.box.first ?? 420, bh = map.box.count > 1 ? map.box[1] : 477
         GeometryReader { geo in
             let k = geo.size.width / bw
             ZStack(alignment: .topLeading) {
-                ForEach(map.zones.keys.sorted { Int($0)! < Int($1)! }, id: \.self) { key in
+                ForEach(map.zones.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }, id: \.self) { key in
                     let pts = (map.zones[key] ?? []).map { CGPoint(x: $0[0] * k, y: $0[1] * k) }
                     let on = sel == 0 || String(sel) == key
                     let shape = Path { p in p.addLines(pts); p.closeSubpath() }
                     shape.fill(on ? GC.blue : GC.pale)
-                        .overlay(shape.stroke(Color.card, lineWidth: 1))
+                        .overlay(shape.stroke(Color.card, lineWidth: 0.8))
                         .contentShape(shape)
-                        .onTapGesture { withAnimation(.snappy) { sel = Int(key) ?? 0 } }
-                    let c = centroid(pts)
-                    Text(key).font(.system(size: Int(key)! <= 5 ? 9 : 11, weight: .bold))
-                        .foregroundStyle(on ? .white : GC.dark)
-                        .position(c).allowsHitTesting(false)
-                }
-                Button { withAnimation(.snappy) { sel = 0 } } label: {
-                    Text("All Norway").font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(sel == 0 ? GC.dark : Color.card, in: Capsule())
-                        .foregroundStyle(sel == 0 ? Color.white : Color.primary)
-                        .overlay(Capsule().stroke(GC.grey2, lineWidth: 0.6))
-                }
-                .buttonStyle(.plain)
-                .padding(6)
-                if let z = zone {
-                    keyFigures(z)
-                        .frame(width: geo.size.width * 0.56)
-                        .position(x: geo.size.width * 0.70, y: geo.size.height * 0.74)
+                        .onTapGesture { withAnimation(.snappy) { sel = (String(sel) == key) ? 0 : (Int(key) ?? 0) } }
+                    if (Int(key) ?? 0) >= 6 || String(sel) == key {
+                        Text(key).font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(on ? .white : GC.dark)
+                            .position(centroid(pts)).allowsHitTesting(false)
+                    }
                 }
             }
         }
@@ -496,96 +635,6 @@ private struct ZoneMapView: View {
         }
         a /= 2
         return a == 0 ? p[0] : CGPoint(x: cx / (6 * a), y: cy / (6 * a))
-    }
-
-    private func keyFigures(_ z: GenData.Zone) -> some View {
-        let p = ytd ? z.ytd : z.recent
-        return VStack(spacing: 8) {
-            VStack(spacing: 1) {
-                Text(z.po == 0 ? "All Norway" : "Zone \(z.po)").font(.subheadline.weight(.bold))
-                if z.po > 0 { Text(map.names[String(z.po)] ?? "").font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
-            }
-            Grid(horizontalSpacing: 10, verticalSpacing: 8) {
-                GridRow { fig("Weight", z.w, "kg", 2, good: true); fig("Fish", z.fish, "M", 1, good: true) }
-                GridRow { fig("TGC", p.tgc, "", 2, good: true); fig("Mortality", p.mort, "%", 1, good: false) }
-            }
-        }
-        .padding(10)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func fig(_ label: String, _ v: [Double?], _ u: String, _ d: Int, good: Bool) -> some View {
-        let a = v.first ?? nil, b = v.count > 1 ? v[1] : nil
-        let c = pctChange(a, b)
-        return VStack(spacing: 1) {
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-            Text(a.map { String(format: "%.\(d)f", $0) + (u.isEmpty ? "" : " \(u)") } ?? "–")
-                .font(.system(size: 17, weight: .bold).monospacedDigit()).minimumScaleFactor(0.7).lineLimit(1)
-            Text(c.map(signed) ?? " ").font(.caption2.weight(.semibold))
-                .foregroundStyle(c.map { ($0 >= 0) == good ? GC.up : GC.down } ?? .secondary)
-        }
-    }
-}
-
-private struct ZoneCard: View {
-    let zone: GenData.Zone
-    let ytd: Bool
-    let span: String
-
-    var body: some View {
-        let p = ytd ? zone.ytd : zone.recent
-        VStack(spacing: 8) {
-            Text(zone.name).font(.headline).frame(maxWidth: .infinity)
-            group("Fish") { m("Fish left", zone.fish, "M", 1, .up); m("Average weight", zone.w, "kg", 2, .up) }
-            group("Big fish") { m("Share above 5 kg", zone.s5, "%", 0, .up, points: true); m("Stock above 6 kg", zone.s6kt, "kt", 1, .up) }
-            group("Growth, \(span)") { m("TGC", p.tgc, "", 2, .up); m("Sea temperature", p.temp, "°C", 1, .none, absolute: true) }
-            group("Losses and time, \(span)") { m("Mortality, all fish", p.mort, "%", 1, .down, points: true); m("Time at sea at harvest", p.hage, "months", 1, .none, absolute: true) }
-        }
-        .padding(10)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    enum Good { case up, down, none }
-
-    private func group<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(spacing: 6) {
-            Text(t.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-            HStack(alignment: .top, spacing: 8) { c() }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private func m(_ label: String, _ v: [Double?], _ u: String, _ d: Int, _ good: Good, points: Bool = false, absolute: Bool = false) -> some View {
-        let a = v.first ?? nil, b = v.count > 1 ? v[1] : nil
-        let fmt: (Double) -> String = { String(format: "%.\(d)f", $0) + (u.isEmpty ? "" : " \(u)") }
-        var chg: String? = nil
-        var col: Color = .secondary
-        if let a, let b {
-            let diff = a - b
-            if points || absolute {
-                chg = (diff >= 0 ? "+" : "") + String(format: "%.\(max(d, 1))f", diff) + (points ? " pts" : (u.isEmpty ? "" : " \(u)"))
-            } else if b != 0 {
-                chg = signed((a / b - 1) * 100)
-            }
-            switch good {
-            case .up: col = diff >= 0 ? GC.up : GC.down
-            case .down: col = diff <= 0 ? GC.up : GC.down
-            case .none: col = .secondary
-            }
-        }
-        return VStack(spacing: 2) {
-            Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            Text(a.map(fmt) ?? "–").font(.system(size: 19, weight: .bold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            if let chg {
-                Text(chg).font(.caption2.weight(.semibold)).foregroundStyle(col)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(col.opacity(0.12), in: Capsule())
-            }
-            Text(b.map { fmt($0) + " a year ago" } ?? "no comparison").font(.system(size: 10)).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
     }
 }
 
