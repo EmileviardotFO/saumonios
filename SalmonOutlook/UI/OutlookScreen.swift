@@ -729,10 +729,10 @@ struct PriceTable: View {
     var onTap: ((Int) -> Void)? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 10) {
+            Grid(alignment: .trailing, horizontalSpacing: grid.currencies.count > 3 ? 7 : 10, verticalSpacing: 10) {
                 GridRow {
                     Text("Size").gridColumnAlignment(.leading)
-                    ForEach(grid.currencies, id: \.self) { Text("\($0)/kg") }
+                    ForEach(grid.currencies, id: \.self) { Text(grid.currencies.count > 3 ? $0 : "\($0)/kg") }
                 }
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Divider()
@@ -755,7 +755,7 @@ struct PriceTable: View {
                         ForEach(row.vals, id: \.cur) { cell in
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text(cell.price.map { Fmt.number($0, decimals: 2) } ?? "–")
-                                    .font(.subheadline.monospacedDigit().weight(total ? .bold : .medium))
+                                    .font((grid.currencies.count > 3 ? Font.footnote : Font.subheadline).monospacedDigit().weight(total ? .bold : .medium))
                                 change(cell.change)
                             }
                             .contentShape(Rectangle())
@@ -764,7 +764,7 @@ struct PriceTable: View {
                     }
                 }
             }
-            .lineLimit(1).minimumScaleFactor(0.75)
+            .lineLimit(1).minimumScaleFactor(0.7)
 
             if let e = grid.effect, !e.isEmpty {
                 HStack(alignment: .top, spacing: 10) {
@@ -786,7 +786,7 @@ struct PriceTable: View {
             let t: Trend = v > 0.5 ? .up : v < -0.5 ? .down : .flat
             HStack(spacing: 2) {
                 Image(systemName: t.icon).font(.system(size: 9, weight: .heavy))
-                Text((v > 0 ? "+" : v < 0 ? "−" : "") + Fmt.number(abs(v), decimals: 0) + "\u{00A0}%")
+                Text(abs(v) < 0.5 ? "0\u{00A0}%" : (v > 0 ? "+" : "−") + Fmt.number(abs(v), decimals: 0) + "\u{00A0}%")
             }
             .font(.caption.weight(.semibold).monospacedDigit())
             .foregroundStyle(t.color(badWhenUp: false))
