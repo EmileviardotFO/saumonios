@@ -244,13 +244,17 @@ struct IntroCard: View {
         }
     }
 
-    /// One point per sentence, shorter wording.
+    /// One point per line when the data gives lines, otherwise one point per sentence; shorter wording.
     static func points(_ text: String) -> [String] {
         var t = text
         for (a, b) in [(" thousand tonnes of salmon (whole-fish equivalent)", " kt of salmon"),
                        (" (whole-fish equivalent)", ""), (" thousand tonnes", " kt"),
                        (" on a year earlier", " on a year"), (" than a year earlier", " than a year ago")] {
             t = t.replacingOccurrences(of: a, with: b)
+        }
+        // Points already cut by the data (one per line, e.g. the weekly analysis): keep each whole.
+        if t.contains("\n") {
+            return t.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         }
         var out: [String] = []
         var cur = ""
