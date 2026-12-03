@@ -26,7 +26,7 @@ struct ContentView: View {
     private var bar: AppTab {
         if let top = pushed.last, let o = store.outlook(top.id), !o.subpages.isEmpty {
             return AppTab(id: "sub_" + (o.subpages.first?.id ?? top.id), title: o.name, icon: "globe",
-                          flag: o.look?.mark, colors: nil, screens: o.subpages)
+                          flag: o.look?.mark, colors: o.look?.colors, screens: o.subpages)
         }
         if !pushed.isEmpty { return AppTab(id: "none", title: "", icon: "circle", screens: []) }
         return category
@@ -276,6 +276,12 @@ struct SectionBar: View {
     @Binding var folded: Bool
     let select: (String) -> Void
 
+    /// The country's main colour: a light wash on the bar (15 %) and the colour of the selected section.
+    private var tint: Color? {
+        guard !["home", "news", "markets"].contains(category.id), let hex = category.colors?.first else { return nil }
+        return Color(hex: hex)
+    }
+
     var body: some View {
         HStack {
             if folded {
@@ -291,6 +297,7 @@ struct SectionBar: View {
                         }
                     }
                     .frame(width: 58, height: 58)
+                    .background(Circle().fill((tint ?? .clear).opacity(0.15)))
                     .glassCircle()
                 }
                 .buttonStyle(.plain)
@@ -306,7 +313,7 @@ struct SectionBar: View {
                                     .symbolVariant(on ? .fill : .none)
                                 Text(s.title).font(.system(size: 10, weight: on ? .bold : .medium)).lineLimit(1)
                             }
-                            .foregroundStyle(on ? Color.deep : Color.primary.opacity(0.75))
+                            .foregroundStyle(on ? (tint ?? Color.deep) : Color.primary.opacity(0.75))
                             .frame(maxWidth: .infinity, minHeight: 54)
                             .contentShape(Rectangle())
                         }
@@ -315,6 +322,7 @@ struct SectionBar: View {
                 }
                 .padding(.horizontal, 8)
                 .frame(maxWidth: 420)
+                .background(Capsule().fill((tint ?? .clear).opacity(0.15)))
                 .glassCapsule()
                 .frame(maxWidth: .infinity)
             }
