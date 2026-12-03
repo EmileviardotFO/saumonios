@@ -18,7 +18,7 @@ struct OutlookScreen: View {
             if let o = store.outlook(screen.id) {
                 VStack(alignment: .leading, spacing: 24) {
                     if let intro = screen.intro ?? o.intro, !intro.isEmpty {
-                        IntroCard(text: intro)
+                        IntroCard(text: intro, title: o.introTitle ?? "In short")
                     }
                     FreshnessLine(meta: o.meta, failed: store.failed.contains(screen.id), info: o.method)
                     if let h = o.headline {
@@ -190,6 +190,7 @@ struct TrendBadge: View {
 /// "In short": what this screen measures and why it matters, in plain words.
 struct IntroCard: View {
     let text: String
+    var title = "In short"
     @State var open = true
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -197,7 +198,7 @@ struct IntroCard: View {
                 withAnimation(.snappy) { open.toggle() }
             } label: {
                 HStack {
-                    Label("In short", systemImage: "lightbulb.fill")
+                    Label(title, systemImage: "lightbulb.fill")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(Color.deep)
                     Spacer()
@@ -559,7 +560,14 @@ struct RankingList: View {
     /// One product of a country (or one country of a product): small, under the main line.
     private func partLine(_ p: Outlook.Ranking.Part) -> some View {
         HStack(spacing: 8) {
-            if let icon = p.icon, icon.hasPrefix("p:") {
+            if let icon = p.icon, icon.hasPrefix("s:") {
+                // positive / negative / neutral sign of a biology measure
+                let good = icon == "s:good", bad = icon == "s:bad"
+                Image(systemName: good ? "checkmark.circle.fill" : bad ? "exclamationmark.triangle.fill" : "minus.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(good ? Color.up : bad ? Color.down : Color.secondary)
+                    .frame(width: 22)
+            } else if let icon = p.icon, icon.hasPrefix("p:") {
                 ProductIcon(kind: String(icon.dropFirst(2)), size: 18).frame(width: 26)
             } else if let icon = p.icon {
                 Image(systemName: icon).font(.caption.weight(.semibold)).foregroundStyle(Color.deep).frame(width: 22)
@@ -568,10 +576,12 @@ struct RankingList: View {
             } else {
                 Image(systemName: "globe").font(.caption).foregroundStyle(.secondary).frame(width: 22)
             }
-            Text(p.label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(p.label).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             Spacer(minLength: 4)
             mini(p.value, p.change).frame(minWidth: 64, alignment: .trailing)
-            mini(p.price, p.priceChange).frame(minWidth: 70, alignment: .trailing)
+            if p.price != nil {
+                mini(p.price, p.priceChange).frame(minWidth: 70, alignment: .trailing)
+            }
             Color.clear.frame(width: 12, height: 1)
         }
     }
@@ -766,6 +776,7 @@ struct NewsFeed: View {
     @State var country = "All"
     @State var theme = "All"
     @State var translated: [String: String] = [:]
+    @State var limit = 10
 
     private var countries: [String] {
         var seen: [String] = []
@@ -792,11 +803,24 @@ struct NewsFeed: View {
             if themes.count > 2 {
                 chips(themes, selection: $theme) { $0 }
             }
-            ForEach(shown) { item in
+            ForEach(Array(shown.prefix(limit))) { item in
                 if let url = URL(string: item.url) {
                     Link(destination: url) { NewsRow(item: item, title: translated[item.url] ?? item.title) }
                         .buttonStyle(.plain)
                 }
+            }
+            if shown.count > limit {
+                Button {
+                    withAnimation(.snappy) { limit += 10 }
+                } label: {
+                    Label("Show more (\(shown.count - limit))", systemImage: "chevron.down")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.deep)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(Color.deep.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(.plain)
             }
             if shown.isEmpty {
                 Text("Nothing for this filter this week.").font(.callout).foregroundStyle(.secondary)

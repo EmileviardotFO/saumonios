@@ -105,6 +105,7 @@ struct Outlook: Decodable, Sendable {
     let rankings: [Ranking]
     let look: Look?
     let seaMap: SeaMap?
+    let introTitle: String?
     let tileMeta: [TileMeta?]
 
     /// Sea temperature: one point per farming zone, and the gap with normal over 12 months.
@@ -211,7 +212,7 @@ struct Outlook: Decodable, Sendable {
         case drivers, sections, links, method, basins, news, notification
         case priceTable = "price_table"
         case details, rankings, look, subpages
-        case seaMap = "map", tileMeta = "tile_meta"
+        case seaMap = "map", tileMeta = "tile_meta", introTitle = "intro_title"
     }
 
     init(from decoder: Decoder) throws {
@@ -236,6 +237,7 @@ struct Outlook: Decodable, Sendable {
         look = try? c.decodeIfPresent(Look.self, forKey: .look)
         subpages = (try? c.decodeIfPresent([Screen].self, forKey: .subpages)) ?? []
         seaMap = try? c.decodeIfPresent(SeaMap.self, forKey: .seaMap)
+        introTitle = try? c.decodeIfPresent(String.self, forKey: .introTitle)
         tileMeta = (try? c.decodeIfPresent([TileMeta?].self, forKey: .tileMeta)) ?? []
 
         let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []
