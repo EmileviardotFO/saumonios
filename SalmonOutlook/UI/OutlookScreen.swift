@@ -21,6 +21,9 @@ struct OutlookScreen: View {
                     }
                     FreshnessLine(meta: o.meta, failed: store.failed.contains(screen.id))
                     if let h = o.headline { HeroCard(headline: h, colors: colors) }
+                    if let t = o.priceTable {
+                        Block(t.title, icon: "scalemass") { PriceTable(grid: t) }
+                    }
                     if !o.tiles.isEmpty { TilesGrid(tiles: o.tiles) }
                     if !o.news.isEmpty { NewsFeed(items: o.news) }
                     if !o.basins.isEmpty {
@@ -100,7 +103,8 @@ enum Trend {
 
     static func of(_ text: String) -> Trend? {
         let t = text.replacingOccurrences(of: "−", with: "-")
-        guard let r = t.range(of: #"[+-]?\d+([.,]\d+)?\s?%"#, options: .regularExpression) else { return nil }
+        // Only a signed change ("+22 %", "-3 %") is a trend; "2.51 %" is a level, not a change.
+        guard let r = t.range(of: #"[+-]\d+([.,]\d+)?\s?%"#, options: .regularExpression) else { return nil }
         let n = Double(t[r].replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: ".")
             .trimmingCharacters(in: .whitespaces)) ?? 0
         return n > 0.05 ? .up : n < -0.05 ? .down : .flat
@@ -132,7 +136,8 @@ enum Trend {
 
     static func badWhenUp(_ label: String) -> Bool {
         let l = label.lowercased()
-        return ["mortality", "died", "death", "lice", "disease", "dead"].contains { l.contains($0) }
+        // Whole words only: "licence" must not count as "lice".
+        return l.range(of: #"\b(mortality|died|deaths?|lice|disease|dead)\b"#, options: .regularExpression) != nil
     }
 }
 
@@ -523,7 +528,7 @@ struct FreshnessLine: View {
                 }
             }
             if let d = meta?.dataTo, !d.isEmpty {
-                Text("Data to \(d)").font(.caption).foregroundStyle(.secondary)
+                Text("Latest data: \(d)").font(.caption).foregroundStyle(.secondary)
             }
             if let n = meta?.next, !n.isEmpty {
                 Text("Next: \(n)").font(.caption).foregroundStyle(.secondary)
@@ -630,6 +635,69 @@ struct KindTag: View {
         case "down": return ("DOWN", "arrow.down", Color.down)
         case "timing": return ("TIMING", "clock", Color.alt)
         default: return (kind.uppercased(), "arrow.up.arrow.down", Color.secondary)
+        }
+    }
+}
+
+/// Price by size group in three currencies. Each cell: the price, and under it the change on a year in that
+/// currency. The gap between the columns is the exchange-rate effect, spelled out underneath.
+struct PriceTable: View {
+    let grid: Outlook.PriceGrid
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 10) {
+                GridRow {
+                    Text("Size").gridColumnAlignment(.leading)
+                    ForEach(grid.currencies, id: \.self) { Text("\($0)/kg") }
+                }
+                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Divider()
+                ForEach(Array(grid.rows.enumerated()), id: \.offset) { n, row in
+                    let total = n == grid.rows.count - 1
+                    if total { Divider() }
+                    GridRow(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.label).font(.subheadline.weight(.semibold))
+                            if let sub = row.sub { Text(sub).font(.caption2).foregroundStyle(.secondary) }
+                        }
+                        ForEach(row.vals, id: \.cur) { cell in
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(cell.price.map { Fmt.number($0, decimals: 2) } ?? "–")
+                                    .font(.subheadline.monospacedDigit().weight(total ? .bold : .medium))
+                                change(cell.change)
+                            }
+                        }
+                    }
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.75)
+
+            if let e = grid.effect, !e.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "dollarsign.arrow.circlepath").font(.title3).foregroundStyle(Color.salmon)
+                    Text(e).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.salmon.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            if let n = grid.note, !n.isEmpty {
+                Text(n).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private func change(_ v: Double?) -> some View {
+        if let v {
+            let t: Trend = v > 0.5 ? .up : v < -0.5 ? .down : .flat
+            HStack(spacing: 2) {
+                Image(systemName: t.icon).font(.system(size: 9, weight: .heavy))
+                Text((v > 0 ? "+" : v < 0 ? "−" : "") + Fmt.number(abs(v), decimals: 0) + "\u{00A0}%")
+            }
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(t.color(badWhenUp: false))
+        } else {
+            Text("–").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

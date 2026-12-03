@@ -11,6 +11,8 @@ struct ContentView: View {
     @State private var menuOpen = false
     @State private var barFolded = false
     @State private var searching = false
+    @State private var notifNotice: NotifNotice? = nil
+    enum NotifNotice { case scheduled, denied }
     @State private var pushed: [Screen] = []
 
     private var category: AppTab {
@@ -38,6 +40,23 @@ struct ContentView: View {
             }
             .id(category.id)
             .overlay(alignment: .top) { topButtons }
+            .alert(notifNotice == .denied ? "Notifications are off" : "Notification on its way",
+                   isPresented: Binding(get: { notifNotice != nil }, set: { if !$0 { notifNotice = nil } })) {
+                if notifNotice == .denied {
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    Button("Not now", role: .cancel) {}
+                } else {
+                    Button("OK", role: .cancel) {}
+                }
+            } message: {
+                Text(notifNotice == .denied
+                     ? "Allow notifications for Salmon Outlook in Settings, then try again."
+                     : "It arrives in 5 seconds. Lock your phone or stay here, then tap it to open the report.")
+            }
             .scaleEffect(menuOpen ? 0.94 : 1, anchor: .trailing)
             .blur(radius: menuOpen ? 2 : 0)
 
@@ -66,8 +85,15 @@ struct ContentView: View {
                     searching = true
                 } test: {
                     withAnimation(.snappy) { menuOpen = false }
-                    if let alert = store.manifest.alerts.first {
-                        Task { await Notifier.simulate(alert, store: store) }
+                    // The alert page, or a built-in fallback if the manifest in cache is older
+                    let alert = store.manifest.alerts.first
+                        ?? Screen(id: "alert_gb_mortality", title: "Scotland mortality report",
+                                  file: "app/alert_gb_mortality.json", icon: "bell.badge.fill", intro: nil)
+                    Task {
+                        switch await Notifier.simulate(alert, store: store) {
+                        case .scheduled: notifNotice = .scheduled
+                        case .denied: notifNotice = .denied
+                        }
                     }
                 } close: {
                     withAnimation(.spring(duration: 0.45, bounce: 0.18)) { menuOpen = false }
@@ -137,6 +163,14 @@ struct ContentView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
+        .background(alignment: .top) {
+            // Soft fade under the status bar and the buttons, so text never runs under them
+            LinearGradient(colors: [Color.appBackground, Color.appBackground.opacity(0.85), Color.appBackground.opacity(0)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 110)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 
     /// Opens a screen found by the search: its category and section if it has one.

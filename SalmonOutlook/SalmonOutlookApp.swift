@@ -46,11 +46,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 /// Local notifications, used to try the experience before Apple push notifications are set up.
 enum Notifier {
     /// Sends, in a few seconds, the notification of a page (title and text come from its JSON).
+    enum Outcome { case scheduled, denied }
+
     @MainActor
-    static func simulate(_ screen: Screen, store: OutlookStore, delay: TimeInterval = 5) async {
+    static func simulate(_ screen: Screen, store: OutlookStore, delay: TimeInterval = 5) async -> Outcome {
         let center = UNUserNotificationCenter.current()
-        let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-        guard granted else { return }
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .denied: return .denied
+        case .notDetermined:
+            let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+            if !granted { return .denied }
+        default: break
+        }
         await store.refresh(screen)
         let text = store.outlook(screen.id)?.notification
         let content = UNMutableNotificationContent()
@@ -60,6 +68,7 @@ enum Notifier {
         content.userInfo = ["screen": screen.id]
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content,
                                             trigger: UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false))
-        try? await center.add(request)
+        do { try await center.add(request) } catch { return .denied }
+        return .scheduled
     }
 }
