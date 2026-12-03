@@ -104,6 +104,25 @@ struct Outlook: Decodable, Sendable {
     let details: Details?
     let rankings: [Ranking]
     let look: Look?
+    let seaMap: SeaMap?
+    let tileMeta: [TileMeta?]
+
+    /// Sea temperature: one point per farming zone, and the gap with normal over 12 months.
+    struct SeaMap: Decodable, Hashable, Sendable {
+        struct Point: Decodable, Hashable, Sendable { let name: String; let lat: Double; let lon: Double; let anom: Double? }
+        let points: [Point]
+        let series: [Double?]?
+        let seriesLabel: String?
+        let normal: String?
+        enum CodingKeys: String, CodingKey { case points, series, normal; case seriesLabel = "series_label" }
+    }
+    /// Extra for a tile: where it is, its gap with normal month by month, and what "normal" means.
+    struct TileMeta: Decodable, Hashable, Sendable {
+        let lat: Double?
+        let lon: Double?
+        let series: [Double?]?
+        let normal: String?
+    }
     let subpages: [Screen]      // a page with its own sections (a market: overview, by origin, by product)
 
     /// Colours of the key-figure card and the country code shown faintly behind it (market pages).
@@ -192,6 +211,7 @@ struct Outlook: Decodable, Sendable {
         case drivers, sections, links, method, basins, news, notification
         case priceTable = "price_table"
         case details, rankings, look, subpages
+        case seaMap = "map", tileMeta = "tile_meta"
     }
 
     init(from decoder: Decoder) throws {
@@ -215,6 +235,8 @@ struct Outlook: Decodable, Sendable {
         rankings = (try? c.decodeIfPresent([Ranking].self, forKey: .rankings)) ?? []
         look = try? c.decodeIfPresent(Look.self, forKey: .look)
         subpages = (try? c.decodeIfPresent([Screen].self, forKey: .subpages)) ?? []
+        seaMap = try? c.decodeIfPresent(SeaMap.self, forKey: .seaMap)
+        tileMeta = (try? c.decodeIfPresent([TileMeta?].self, forKey: .tileMeta)) ?? []
 
         let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []
         tiles = rawTiles.map { Tile(label: $0[safe: 0], value: $0[safe: 1], sub: $0[safe: 2],

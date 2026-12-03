@@ -25,7 +25,7 @@ struct OutlookScreen: View {
                         let charts = o.details?.hero ?? []
                         HeroCard(headline: h,
                                  colors: o.look?.colors.flatMap { $0.count == 2 ? $0.map { Color(hex: $0) } : nil } ?? colors,
-                                 tappable: !charts.isEmpty, mark: o.look?.mark)
+                                 tappable: !charts.isEmpty, mark: o.look?.mark, seaMap: o.seaMap)
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 if !charts.isEmpty { detail = DetailCharts(title: h.label, charts: charts) }
@@ -41,7 +41,7 @@ struct OutlookScreen: View {
                         }
                     }
                     if !o.tiles.isEmpty {
-                        TilesGrid(tiles: o.tiles, charts: o.details?.tiles ?? []) { i in
+                        TilesGrid(tiles: o.tiles, charts: o.details?.tiles ?? [], meta: o.tileMeta) { i in
                             if let d = o.details?.tiles, i < d.count, let c = d[i], !c.isEmpty {
                                 detail = DetailCharts(title: o.tiles[i].label, charts: c)
                             }
@@ -224,6 +224,7 @@ struct HeroCard: View {
     var colors: [Color]? = nil
     var tappable = false
     var mark: String? = nil        // country code, very faint, behind the figures
+    var seaMap: Outlook.SeaMap? = nil
 
     var body: some View {
         let unit = Fmt.unit(in: headline.label)
@@ -236,6 +237,13 @@ struct HeroCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 if tappable { ChartHint(light: true) }
+            }
+            if let sm = seaMap, let series = sm.series, series.contains(where: { $0 != nil }) {
+                VStack(alignment: .leading, spacing: 4) {
+                    AnomalyLine(series: series, color: .white, normalColor: .white.opacity(0.5))
+                        .frame(width: 170, height: 40)
+                    Text(sm.seriesLabel ?? "Gap with normal").font(.caption2).foregroundStyle(.white.opacity(0.8))
+                }
             }
             HStack(alignment: .center, spacing: 12) {
                 if let v = headline.value, headline.signed == true {
@@ -312,21 +320,27 @@ struct HeroCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
-        .background(
-            LinearGradient(colors: colors ?? [.heroTop, .heroBottom], startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 26, style: .continuous)
-        )
-        .background(alignment: .bottomTrailing) {
-            if let mark, FlatFlag.has(mark) {
-                // The country's flag, large and faint, in the corner of the card
-                FlatFlag(code: mark)
-                    .frame(width: 240, height: 160)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .opacity(0.16)
-                    .rotationEffect(.degrees(-8))
-                    .offset(x: 50, y: 40)
-                    .allowsHitTesting(false)
+        .background {
+            // One layer behind the figures: the colour, then the faint flag or the satellite map
+            ZStack {
+                LinearGradient(colors: colors ?? [.heroTop, .heroBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+                if let mark, FlatFlag.has(mark) {
+                    FlatFlag(code: mark)
+                        .frame(width: 240, height: 160)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .opacity(0.16)
+                        .rotationEffect(.degrees(-8))
+                        .offset(x: 50, y: 40)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                }
+                if let sm = seaMap, !sm.points.isEmpty {
+                    MapSnapshot(dots: sm.points.map { MapDot(lat: $0.lat, lon: $0.lon, anom: $0.anom) }, minSpan: 4, dotSize: 13)
+                        .frame(width: 190)
+                        .mask(LinearGradient(colors: [.clear, .black.opacity(0.85), .black], startPoint: .leading, endPoint: .trailing))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                }
             }
+            .allowsHitTesting(false)
         }
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .shadow(color: (colors?.last ?? .heroBottom).opacity(0.35), radius: 14, y: 8)
@@ -341,6 +355,7 @@ extension String {
 struct TilesGrid: View {
     let tiles: [Outlook.Tile]
     var charts: [[OutlookChart]?] = []
+    var meta: [Outlook.TileMeta?] = []
     var onTap: ((Int) -> Void)? = nil
     var body: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
@@ -348,12 +363,22 @@ struct TilesGrid: View {
                 let trend = Trend.of(t.sub) ?? Trend.of(t.value) ?? Trend.compare(t.value, t.sub)
                 let bad = Trend.badWhenUp(t.label)
                 let hasChart = i < charts.count && !(charts[i]?.isEmpty ?? true)
+                let m: Outlook.TileMeta? = i < meta.count ? meta[i] : nil
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top, spacing: 6) {
                         Text(Fmt.noFlags(t.label)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        if hasChart { ChartHint(light: false) }
+                        if let lat = m?.lat, let lon = m?.lon {
+                            MapSnapshot(dots: [MapDot(lat: lat, lon: lon, anom: nil)], minSpan: 3, dotSize: 9)
+                                .frame(width: 54, height: 54)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.cardStroke, lineWidth: 1))
+                        } else if hasChart { ChartHint(light: false) }
+                    }
+                    if let s = m?.series, s.contains(where: { $0 != nil }) {
+                        AnomalyLine(series: s, color: AnomalyLine.tone(s), normalColor: .secondary.opacity(0.6))
+                            .frame(height: 30)
                     }
                     Spacer(minLength: 0)
                     HStack(alignment: .center, spacing: 8) {
@@ -367,6 +392,9 @@ struct TilesGrid: View {
                     Text(Fmt.minus(t.sub)).font(.caption.weight(.semibold))
                         .foregroundStyle(trend.map { $0.color(badWhenUp: bad) } ?? .secondary)
                         .lineLimit(2)
+                    if let n = m?.normal {
+                        Text(n).font(.caption2).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.8)
+                    }
                     if !t.value2.isEmpty {
                         // Second figure (the price under the volume), with its own trend
                         let t2 = Trend.of(t.sub2)
