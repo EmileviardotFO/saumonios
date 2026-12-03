@@ -125,8 +125,24 @@ struct Outlook: Decodable, Sendable {
             let priceChange: Double?
             let screen: Screen?
             let charts: [OutlookChart]?
+            let icon: String?
+            let parts: [Part]?
             enum CodingKeys: String, CodingKey {
-                case label, flag, code, value, sub, change, price, screen, charts
+                case label, flag, code, value, sub, change, price, screen, charts, icon, parts
+                case priceChange = "price_change"
+            }
+        }
+        /// A line inside a row: a product of a country, or a country of a product.
+        struct Part: Decodable, Hashable, Sendable {
+            let label: String
+            let code: String?
+            let icon: String?
+            let value: String?
+            let change: Double?
+            let price: String?
+            let priceChange: Double?
+            enum CodingKeys: String, CodingKey {
+                case label, code, icon, value, change, price
                 case priceChange = "price_change"
             }
         }

@@ -457,8 +457,55 @@ struct RankingList: View {
     }
 
     private func line(_ row: Outlook.Ranking.Row, link: Bool, chart: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            mainLine(row, link: link, chart: chart)
+            if let parts = row.parts, !parts.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(Array(parts.enumerated()), id: \.offset) { _, p in partLine(p) }
+                }
+                .padding(.leading, 42)
+                .padding(.bottom, 8)
+            }
+        }
+    }
+
+    /// One product of a country (or one country of a product): small, under the main line.
+    private func partLine(_ p: Outlook.Ranking.Part) -> some View {
+        HStack(spacing: 8) {
+            if let icon = p.icon {
+                Image(systemName: icon).font(.caption.weight(.semibold)).foregroundStyle(Color.deep).frame(width: 22)
+            } else if let code = p.code {
+                CountryMark(code: code, size: 16)
+            } else {
+                Image(systemName: "globe").font(.caption).foregroundStyle(.secondary).frame(width: 22)
+            }
+            Text(p.label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 4)
+            mini(p.value, p.change).frame(minWidth: 64, alignment: .trailing)
+            mini(p.price, p.priceChange).frame(minWidth: 70, alignment: .trailing)
+            Color.clear.frame(width: 12, height: 1)
+        }
+    }
+
+    private func mini(_ value: String?, _ change: Double?) -> some View {
+        VStack(alignment: .trailing, spacing: 1) {
+            Text(value ?? "–").font(.caption.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
+            if let c = change {
+                let t: Trend = c > 0.5 ? .up : c < -0.5 ? .down : .flat
+                Text(abs(c) < 0.5 ? "0\u{00A0}%" : (c > 0 ? "+" : "−") + Fmt.number(abs(c), decimals: 0) + "\u{00A0}%")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(t.color(badWhenUp: false))
+            }
+        }
+    }
+
+    private func mainLine(_ row: Outlook.Ranking.Row, link: Bool, chart: Bool) -> some View {
         HStack(spacing: 10) {
-            if let code = row.code ?? Fmt.code(row.flag) {
+            if let icon = row.icon {
+                Image(systemName: icon).font(.callout.weight(.semibold)).foregroundStyle(Color.deep)
+                    .frame(width: 32, height: 26)
+                    .background(Color.deep.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            } else if let code = row.code ?? Fmt.code(row.flag) {
                 CountryMark(code: code, size: 26)
             } else {
                 Image(systemName: "fish").font(.callout.weight(.semibold)).foregroundStyle(Color.deep)

@@ -314,7 +314,15 @@ struct SectionBar: View {
                                 Text(s.title).font(.system(size: 10, weight: on ? .bold : .medium)).lineLimit(1)
                             }
                             .foregroundStyle(on ? (tint ?? Color.deep) : Color.primary.opacity(0.75))
-                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background {
+                                // The selected section sits in a soft bubble, like Instagram
+                                if on {
+                                    Capsule().fill((tint ?? Color.deep).opacity(0.16))
+                                        .padding(.horizontal, 2)
+                                }
+                            }
+                            .padding(.vertical, 4)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

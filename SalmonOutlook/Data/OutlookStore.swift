@@ -134,7 +134,10 @@ final class OutlookStore {
     // MARK: - Network and cache
 
     private func download(_ file: String) async -> Data? {
-        var request = URLRequest(url: Source.data.appendingPathComponent(file))
+        // A new value each minute: the GitHub CDN serves a fresh copy instead of one cached for 5 minutes
+        var comps = URLComponents(url: Source.data.appendingPathComponent(file), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "v", value: String(Int(Date().timeIntervalSince1970 / 60)))]
+        var request = URLRequest(url: comps.url ?? Source.data.appendingPathComponent(file))
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 20
         guard let result = try? await URLSession.shared.data(for: request),
