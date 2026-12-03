@@ -120,3 +120,231 @@ enum Fmt {
         return out
     }
 }
+
+
+// MARK: - Country marks (sober codes instead of emoji flags)
+
+extension Fmt {
+    /// "🇳🇴" -> "NO", Scottish flag -> "SCO", "🇪🇺" -> "EU"; plain codes are kept; anything else -> nil.
+    nonisolated static func code(_ s: String?) -> String? {
+        guard let s, !s.isEmpty else { return nil }
+        if s.unicodeScalars.contains(where: { $0.value == 0xE0067 }) { return "SCO" }
+        let regional = s.unicodeScalars.filter { (0x1F1E6...0x1F1FF).contains($0.value) }
+        if regional.count == 2 {
+            return String(regional.map { Character(UnicodeScalar($0.value - 0x1F1E6 + 65)!) })
+        }
+        let letters = s.trimmingCharacters(in: .whitespaces)
+        if (2...3).contains(letters.count), letters.allSatisfy({ $0.isASCII && $0.isLetter }) { return letters.uppercased() }
+        return nil
+    }
+
+    /// Removes emoji flags (and the space after them) from a label.
+    nonisolated static func noFlags(_ s: String) -> String {
+        var out = ""
+        var skipSpace = false
+        for ch in s {
+            let isFlag = ch.unicodeScalars.contains { (0x1F1E6...0x1F1FF).contains($0.value) || $0.value == 0x1F3F4 }
+            if isFlag { skipSpace = true; continue }
+            if skipSpace && ch == " " { skipSpace = false; continue }
+            skipSpace = false
+            out.append(ch)
+        }
+        return out
+    }
+}
+
+/// Country mark: a flat, drawn flag (no emoji) when we have it, otherwise the code in a small box.
+struct CountryMark: View {
+    let code: String
+    var size: CGFloat = 30
+    var body: some View {
+        if FlatFlag.has(code) {
+            FlatFlag(code: code)
+                .frame(width: size * 1.2, height: size * 0.8)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: size * 0.14, style: .continuous)
+                    .stroke(Color.primary.opacity(0.15), lineWidth: 0.75))
+                .accessibilityLabel(code)
+        } else {
+            Text(code)
+                .font(.system(size: size * (code.count > 2 ? 0.32 : 0.38), weight: .heavy, design: .rounded))
+                .tracking(0.5)
+                .foregroundStyle(Color.deep)
+                .frame(width: size * 1.2, height: size * 0.8)
+                .background(Color.deep.opacity(0.10), in: RoundedRectangle(cornerRadius: size * 0.14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: size * 0.14, style: .continuous).stroke(Color.deep.opacity(0.18), lineWidth: 0.75))
+                .accessibilityLabel(code)
+        }
+    }
+}
+
+/// Flags drawn flat in vector, simplified: same weight and style as the rest of the app.
+struct FlatFlag: View {
+    let code: String
+
+    static let known: Set<String> = ["NO", "FO", "IS", "DK", "SE", "FI", "SCO", "GB", "CL", "CA", "US", "JP", "CN", "EU",
+                                      "BR", "FR", "IT", "DE", "PL", "NL", "ES", "BE", "LT", "IE", "RU", "UA", "AT", "CH",
+                                      "KR", "IL", "TH", "MX", "AU", "NZ", "LV", "EE", "HK", "TW", "SG", "AE", "VN"]
+    static func has(_ c: String) -> Bool { known.contains(c.uppercased()) }
+
+    static func c(_ hex: String) -> Color { Color(hex: hex) }
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let W = sz.width, H = sz.height
+            let all = CGRect(x: 0, y: 0, width: W, height: H)
+            let black = FlatFlag.c("#1a1a1a")
+            func fill(_ r: CGRect, _ col: Color) { ctx.fill(Path(r), with: .color(col)) }
+            func hbands(_ cols: [Color], _ weights: [CGFloat]? = nil) {
+                let w = weights ?? Array(repeating: 1, count: cols.count)
+                let tot = w.reduce(0, +); var y: CGFloat = 0
+                for (i, col) in cols.enumerated() { let h = H * w[i] / tot; fill(CGRect(x: 0, y: y, width: W, height: h + 0.5), col); y += h }
+            }
+            func vbands(_ cols: [Color]) {
+                let w = W / CGFloat(cols.count)
+                for (i, col) in cols.enumerated() { fill(CGRect(x: CGFloat(i) * w, y: 0, width: w + 0.5, height: H), col) }
+            }
+            func nordic(_ field: Color, _ cross: Color, _ border: Color? = nil) {
+                fill(all, field)
+                let cx = H * 0.5
+                if let border {
+                    let b = H * 0.26
+                    fill(CGRect(x: cx - b / 2, y: 0, width: b, height: H), border)
+                    fill(CGRect(x: 0, y: H / 2 - b / 2, width: W, height: b), border)
+                }
+                let t = H * (border == nil ? 0.2 : 0.13)
+                fill(CGRect(x: cx - t / 2, y: 0, width: t, height: H), cross)
+                fill(CGRect(x: 0, y: H / 2 - t / 2, width: W, height: t), cross)
+            }
+            func centredCross(_ field: Color, _ cross: Color, _ t: CGFloat) {
+                fill(all, field)
+                fill(CGRect(x: W / 2 - t / 2, y: 0, width: t, height: H), cross)
+                fill(CGRect(x: 0, y: H / 2 - t / 2, width: W, height: t), cross)
+            }
+            func diagonals(_ col: Color, _ width: CGFloat) {
+                var p = Path(); p.move(to: .zero); p.addLine(to: CGPoint(x: W, y: H))
+                p.move(to: CGPoint(x: W, y: 0)); p.addLine(to: CGPoint(x: 0, y: H))
+                ctx.stroke(p, with: .color(col), lineWidth: width)
+            }
+            func star(_ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat, _ col: Color) {
+                var p = Path()
+                for i in 0..<10 {
+                    let a = Double(i) * .pi / 5 - .pi / 2
+                    let rr = i % 2 == 0 ? r : r * 0.42
+                    let pt = CGPoint(x: cx + rr * CGFloat(cos(a)), y: cy + rr * CGFloat(sin(a)))
+                    if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+                }
+                p.closeSubpath(); ctx.fill(p, with: .color(col))
+            }
+            func disc(_ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat, _ col: Color) {
+                ctx.fill(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r)), with: .color(col))
+            }
+            func unionJack(in r: CGRect) {
+                var g = ctx; g.clip(to: Path(r))
+                g.fill(Path(r), with: .color(FlatFlag.c("#012169")))
+                var d = Path(); d.move(to: r.origin); d.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+                d.move(to: CGPoint(x: r.maxX, y: r.minY)); d.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+                g.stroke(d, with: .color(.white), lineWidth: r.height * 0.3)
+                g.stroke(d, with: .color(FlatFlag.c("#c8102e")), lineWidth: r.height * 0.1)
+                let wt = r.height * 0.33, rt = r.height * 0.2
+                g.fill(Path(CGRect(x: r.midX - wt / 2, y: r.minY, width: wt, height: r.height)), with: .color(.white))
+                g.fill(Path(CGRect(x: r.minX, y: r.midY - wt / 2, width: r.width, height: wt)), with: .color(.white))
+                g.fill(Path(CGRect(x: r.midX - rt / 2, y: r.minY, width: rt, height: r.height)), with: .color(FlatFlag.c("#c8102e")))
+                g.fill(Path(CGRect(x: r.minX, y: r.midY - rt / 2, width: r.width, height: rt)), with: .color(FlatFlag.c("#c8102e")))
+            }
+
+            switch code.uppercased() {
+            case "NO": nordic(FlatFlag.c("#ba0c2f"), FlatFlag.c("#00205b"), .white)
+            case "FO": nordic(.white, FlatFlag.c("#ef303e"), FlatFlag.c("#005eb8"))
+            case "IS": nordic(FlatFlag.c("#02529c"), FlatFlag.c("#dc1e35"), .white)
+            case "DK": nordic(FlatFlag.c("#c8102e"), .white)
+            case "SE": nordic(FlatFlag.c("#006aa7"), FlatFlag.c("#fecc00"))
+            case "FI": nordic(.white, FlatFlag.c("#002f6c"))
+            case "SCO": fill(all, FlatFlag.c("#005eb8")); diagonals(.white, H * 0.2)
+            case "GB": unionJack(in: all)
+            case "CL":
+                hbands([.white, FlatFlag.c("#d52b1e")])
+                fill(CGRect(x: 0, y: 0, width: H * 0.5, height: H * 0.5), FlatFlag.c("#0039a6"))
+                star(H * 0.25, H * 0.25, H * 0.13, .white)
+            case "CA":
+                fill(all, .white)
+                fill(CGRect(x: 0, y: 0, width: W * 0.25, height: H), FlatFlag.c("#d80621"))
+                fill(CGRect(x: W * 0.75, y: 0, width: W * 0.25, height: H), FlatFlag.c("#d80621"))
+                var leaf = ctx.resolve(Image(systemName: "leaf.fill"))
+                leaf.shading = .color(FlatFlag.c("#d80621"))
+                ctx.draw(leaf, in: CGRect(x: W / 2 - H * 0.3, y: H * 0.2, width: H * 0.6, height: H * 0.6))
+            case "US":
+                hbands((0..<7).map { $0 % 2 == 0 ? FlatFlag.c("#b22234") : .white })
+                fill(CGRect(x: 0, y: 0, width: W * 0.42, height: H * 4 / 7), FlatFlag.c("#3c3b6e"))
+                for i in 0..<3 { for j in 0..<2 {
+                    disc(W * 0.07 + CGFloat(i) * W * 0.14, H * 0.14 + CGFloat(j) * H * 0.29, H * 0.035, .white)
+                } }
+            case "JP": fill(all, .white); disc(W / 2, H / 2, H * 0.3, FlatFlag.c("#bc002d"))
+            case "CN", "HK":
+                fill(all, FlatFlag.c("#de2910")); star(W * 0.18, H * 0.3, H * 0.17, FlatFlag.c("#ffde00"))
+            case "TW":
+                fill(all, FlatFlag.c("#fe0000"))
+                fill(CGRect(x: 0, y: 0, width: W * 0.5, height: H * 0.5), FlatFlag.c("#000095"))
+                disc(W * 0.25, H * 0.25, H * 0.1, .white)
+            case "EU":
+                fill(all, FlatFlag.c("#003399"))
+                for k in 0..<12 {
+                    let a = Double(k) * .pi / 6
+                    star(W / 2 + H * 0.3 * CGFloat(cos(a)), H / 2 + H * 0.3 * CGFloat(sin(a)), H * 0.06, FlatFlag.c("#ffcc00"))
+                }
+            case "BR":
+                fill(all, FlatFlag.c("#009c3b"))
+                var d = Path()
+                d.move(to: CGPoint(x: W / 2, y: H * 0.1)); d.addLine(to: CGPoint(x: W * 0.92, y: H / 2))
+                d.addLine(to: CGPoint(x: W / 2, y: H * 0.9)); d.addLine(to: CGPoint(x: W * 0.08, y: H / 2)); d.closeSubpath()
+                ctx.fill(d, with: .color(FlatFlag.c("#ffdf00")))
+                disc(W / 2, H / 2, H * 0.22, FlatFlag.c("#002776"))
+            case "FR": vbands([FlatFlag.c("#0055a4"), .white, FlatFlag.c("#ef4135")])
+            case "IT": vbands([FlatFlag.c("#009246"), .white, FlatFlag.c("#ce2b37")])
+            case "IE": vbands([FlatFlag.c("#169b62"), .white, FlatFlag.c("#ff883e")])
+            case "BE": vbands([black, FlatFlag.c("#fdda24"), FlatFlag.c("#ef3340")])
+            case "MX": vbands([FlatFlag.c("#006847"), .white, FlatFlag.c("#ce1126")])
+            case "DE": hbands([black, FlatFlag.c("#dd0000"), FlatFlag.c("#ffce00")])
+            case "PL": hbands([.white, FlatFlag.c("#dc143c")])
+            case "NL": hbands([FlatFlag.c("#ae1c28"), .white, FlatFlag.c("#21468b")])
+            case "ES": hbands([FlatFlag.c("#aa151b"), FlatFlag.c("#f1bf00"), FlatFlag.c("#aa151b")], [1, 2, 1])
+            case "LT": hbands([FlatFlag.c("#fdb913"), FlatFlag.c("#006a44"), FlatFlag.c("#c1272d")])
+            case "LV": hbands([FlatFlag.c("#9e3039"), .white, FlatFlag.c("#9e3039")], [2, 1, 2])
+            case "EE": hbands([FlatFlag.c("#0072ce"), black, .white])
+            case "RU": hbands([.white, FlatFlag.c("#0039a6"), FlatFlag.c("#d52b1e")])
+            case "UA": hbands([FlatFlag.c("#0057b7"), FlatFlag.c("#ffd700")])
+            case "AT": hbands([FlatFlag.c("#ed2939"), .white, FlatFlag.c("#ed2939")])
+            case "TH": hbands([FlatFlag.c("#a51931"), .white, FlatFlag.c("#2d2a4a"), .white, FlatFlag.c("#a51931")], [1, 1, 2, 1, 1])
+            case "AE":
+                hbands([FlatFlag.c("#00732f"), .white, black])
+                fill(CGRect(x: 0, y: 0, width: W * 0.25, height: H), FlatFlag.c("#ff0000"))
+            case "CH": fill(all, FlatFlag.c("#da291c"))
+                fill(CGRect(x: W / 2 - H * 0.09, y: H * 0.2, width: H * 0.18, height: H * 0.6), .white)
+                fill(CGRect(x: W / 2 - H * 0.3, y: H / 2 - H * 0.09, width: H * 0.6, height: H * 0.18), .white)
+            case "KR":
+                fill(all, .white)
+                disc(W / 2, H / 2, H * 0.25, FlatFlag.c("#003478"))
+                var top = Path(); top.addArc(center: CGPoint(x: W / 2, y: H / 2), radius: H * 0.25,
+                                             startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+                top.closeSubpath(); ctx.fill(top, with: .color(FlatFlag.c("#cd2e3a")))
+            case "IL":
+                fill(all, .white)
+                fill(CGRect(x: 0, y: H * 0.1, width: W, height: H * 0.14), FlatFlag.c("#0038b8"))
+                fill(CGRect(x: 0, y: H * 0.76, width: W, height: H * 0.14), FlatFlag.c("#0038b8"))
+                star(W / 2, H / 2, H * 0.18, FlatFlag.c("#0038b8"))
+            case "SG":
+                hbands([FlatFlag.c("#ef3340"), .white])
+                disc(W * 0.2, H * 0.25, H * 0.15, .white)
+            case "VN": fill(all, FlatFlag.c("#da251d")); star(W / 2, H / 2, H * 0.3, FlatFlag.c("#ffff00"))
+            case "AU", "NZ":
+                fill(all, FlatFlag.c("#012169"))
+                unionJack(in: CGRect(x: 0, y: 0, width: W / 2, height: H / 2))
+                let sc = code.uppercased() == "NZ" ? FlatFlag.c("#c8102e") : Color.white
+                star(W * 0.25, H * 0.75, H * 0.12, .white)
+                star(W * 0.75, H * 0.3, H * 0.08, sc); star(W * 0.75, H * 0.8, H * 0.08, sc)
+                star(W * 0.65, H * 0.52, H * 0.08, sc); star(W * 0.86, H * 0.47, H * 0.07, sc)
+            default: fill(all, Color.deep.opacity(0.2))
+            }
+        }
+    }
+}

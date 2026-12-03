@@ -36,7 +36,10 @@ struct ContentView: View {
                               onScroll: { down in withAnimation(.snappy) { barFolded = down } })
                     .id(section.id)
                     .toolbar(.hidden, for: .navigationBar)
-                    .navigationDestination(for: Screen.self) { OutlookScreen(screen: $0, colors: colors) }
+                    .navigationDestination(for: Screen.self) { s in
+                        OutlookScreen(screen: s, header: AnyView(PageTitle(screen: s)), colors: colors)
+                            .toolbar(.hidden, for: .navigationBar)
+                    }
             }
             .id(category.id)
             .overlay(alignment: .top) { topButtons }
@@ -105,8 +108,11 @@ struct ContentView: View {
         // Swipe from left to right anywhere to open the menu
         .simultaneousGesture(
             DragGesture(minimumDistance: 24).onEnded { v in
-                if !menuOpen, v.translation.width > 70, abs(v.translation.height) < 60 {
+                guard !menuOpen, v.translation.width > 70, abs(v.translation.height) < 60 else { return }
+                if pushed.isEmpty {
                     withAnimation(.spring(duration: 0.45, bounce: 0.18)) { menuOpen = true }
+                } else {
+                    pushed.removeLast()      // inside a page: the swipe goes back, like everywhere on iPhone
                 }
             }
         )
@@ -141,6 +147,15 @@ struct ContentView: View {
     /// Logo (menu) top left, search top right, floating over the coloured header.
     private var topButtons: some View {
         HStack {
+            if !pushed.isEmpty {
+                // Inside a page opened from a list: a back button takes the place of the logo
+                Button { pushed.removeLast() } label: {
+                    Image(systemName: "chevron.left").font(.headline.weight(.bold)).foregroundStyle(Color.primary)
+                        .frame(width: 40, height: 40)
+                        .glassCircle()
+                }
+                .accessibilityLabel("Back")
+            } else {
             Button {
                 withAnimation(.spring(duration: 0.45, bounce: 0.18)) { menuOpen = true }
             } label: {
@@ -153,6 +168,7 @@ struct ContentView: View {
                     .animation(.spring(duration: 0.35), value: barFolded)
             }
             .accessibilityLabel("Open the menu")
+            }
             Spacer()
             Button { searching = true } label: {
                 Image(systemName: "magnifyingglass").font(.headline).foregroundStyle(Color.primary)
@@ -187,6 +203,22 @@ struct ContentView: View {
 
 // MARK: - Header of each category
 
+/// Title of a page opened from a list (a market, a country): centred, on the line of the back button.
+struct PageTitle: View {
+    let screen: Screen
+    @Environment(OutlookStore.self) private var store
+    var body: some View {
+        let name = store.outlook(screen.id)?.name ?? screen.title
+        Text(name.components(separatedBy: " · ").last ?? name)
+            .font(.system(size: 20, weight: .bold, design: .rounded))
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .padding(.horizontal, 64)
+            .padding(.top, 4)
+    }
+}
+
 /// Light, centred title: flag, country, section. No coloured block: the colours stay on the key-figure card.
 struct CategoryBanner: View {
     let category: AppTab
@@ -197,8 +229,8 @@ struct CategoryBanner: View {
         // Same line as the logo (left) and the search button (right): no empty band at the top.
         VStack(spacing: 2) {
             HStack(spacing: 6) {
-                if let flag = category.flag, !["news", "home", "markets"].contains(category.id) {
-                    Text(flag).font(.system(size: 20))
+                if let code = Fmt.code(category.flag), !["news", "home", "markets"].contains(category.id) {
+                    CountryMark(code: code, size: 24)
                 }
                 Text(category.title).font(.system(size: 22, weight: .bold, design: .rounded)).lineLimit(1)
             }
@@ -235,7 +267,7 @@ struct SectionBar: View {
                         if ["home", "news", "markets"].contains(category.id) || category.flag == nil {
                             Image(systemName: category.icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.deep)
                         } else {
-                            Text(category.flag ?? "").font(.system(size: 28))
+                            CountryMark(code: Fmt.code(category.flag) ?? "•", size: 30)
                         }
                     }
                     .frame(width: 58, height: 58)
@@ -394,7 +426,7 @@ struct SideMenu: View {
                 if ["home", "news", "markets"].contains(c.id) {
                     Image(systemName: c.icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(Color.deep)
                 } else {
-                    Text(c.flag ?? "•").font(.system(size: 26))
+                    CountryMark(code: Fmt.code(c.flag) ?? "•", size: 26)
                 }
             }
             .frame(width: 34)

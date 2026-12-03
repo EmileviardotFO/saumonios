@@ -20,17 +20,19 @@ struct OutlookScreen: View {
                     if let intro = screen.intro ?? o.intro, !intro.isEmpty {
                         IntroCard(text: intro)
                     }
-                    FreshnessLine(meta: o.meta, failed: store.failed.contains(screen.id))
+                    FreshnessLine(meta: o.meta, failed: store.failed.contains(screen.id), info: o.method)
                     if let h = o.headline {
                         let charts = o.details?.hero ?? []
-                        HeroCard(headline: h, colors: colors, tappable: !charts.isEmpty)
+                        HeroCard(headline: h,
+                                 colors: o.look?.colors.flatMap { $0.count == 2 ? $0.map { Color(hex: $0) } : nil } ?? colors,
+                                 tappable: !charts.isEmpty, mark: o.look?.mark)
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 if !charts.isEmpty { detail = DetailCharts(title: h.label, charts: charts) }
                             }
                     }
                     if let t = o.priceTable {
-                        Block(t.title, icon: "scalemass") {
+                        Block(t.title, icon: "scalemass", info: t.note) {
                             PriceTable(grid: t, tappable: !(o.details?.prices.isEmpty ?? true)) { i in
                                 if let p = o.details?.prices, i < p.count, !p[i].isEmpty {
                                     detail = DetailCharts(title: "Spot price, \(t.rows[i].label)", charts: p[i])
@@ -46,7 +48,11 @@ struct OutlookScreen: View {
                         }
                     }
                     ForEach(o.rankings, id: \.self) { rk in
-                        Block(rk.title, icon: rk.icon ?? "list.number") { RankingList(ranking: rk) }
+                        Block(rk.title, icon: rk.icon ?? "list.number", info: rk.note) {
+                            RankingList(ranking: rk) { row in
+                                if let c = row.charts, !c.isEmpty { detail = DetailCharts(title: row.label, charts: c) }
+                            }
+                        }
                     }
                     if !o.news.isEmpty { NewsFeed(items: o.news) }
                     if !o.basins.isEmpty {
@@ -67,7 +73,7 @@ struct OutlookScreen: View {
                         Block("What could change it", icon: "arrow.up.arrow.down") { DriversList(drivers: o.drivers) }
                     }
                     ForEach(o.sections, id: \.self) { section in
-                        Block(section.title, icon: "tablecells") { SectionTable(section: section) }
+                        Block(section.title, icon: "tablecells", info: section.note) { SectionTable(section: section, showNote: false) }
                     }
                     if !o.links.isEmpty || o.page != nil {
                         Block("Sources and full pages", icon: "link") {
@@ -217,6 +223,7 @@ struct HeroCard: View {
     let headline: Outlook.Headline
     var colors: [Color]? = nil
     var tappable = false
+    var mark: String? = nil        // country code, very faint, behind the figures
 
     var body: some View {
         let unit = Fmt.unit(in: headline.label)
@@ -309,6 +316,16 @@ struct HeroCard: View {
             LinearGradient(colors: colors ?? [.heroTop, .heroBottom], startPoint: .topLeading, endPoint: .bottomTrailing),
             in: RoundedRectangle(cornerRadius: 26, style: .continuous)
         )
+        .background(alignment: .bottomTrailing) {
+            if let mark, !mark.isEmpty {
+                Text(mark)
+                    .font(.system(size: 150, weight: .black, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.08))
+                    .offset(x: 12, y: 30)
+                    .allowsHitTesting(false)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .shadow(color: (colors?.last ?? .heroBottom).opacity(0.35), radius: 14, y: 8)
     }
 }
@@ -330,7 +347,7 @@ struct TilesGrid: View {
                 let hasChart = i < charts.count && !(charts[i]?.isEmpty ?? true)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top, spacing: 6) {
-                        Text(t.label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(Fmt.noFlags(t.label)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         if hasChart { ChartHint(light: false) }
@@ -347,6 +364,23 @@ struct TilesGrid: View {
                     Text(Fmt.minus(t.sub)).font(.caption.weight(.semibold))
                         .foregroundStyle(trend.map { $0.color(badWhenUp: bad) } ?? .secondary)
                         .lineLimit(2)
+                    if !t.value2.isEmpty {
+                        // Second figure (the price under the volume), with its own trend
+                        let t2 = Trend.of(t.sub2)
+                        Divider().padding(.vertical, 2)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(Fmt.minus(t.value2)).font(.system(.headline, design: .rounded).weight(.bold))
+                                .lineLimit(1).minimumScaleFactor(0.6)
+                            Spacer(minLength: 0)
+                            if let t2 {
+                                Image(systemName: t2.icon).font(.caption.weight(.heavy))
+                                    .foregroundStyle(t2.color(badWhenUp: false))
+                            }
+                        }
+                        Text(Fmt.minus(t.sub2)).font(.caption.weight(.semibold))
+                            .foregroundStyle(t2.map { $0.color(badWhenUp: false) } ?? .secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
                 .padding(14)
@@ -362,6 +396,7 @@ struct TilesGrid: View {
 /// Countries or markets, one per line: flag, name, detail, volume and change. Tap a line to open its page.
 struct RankingList: View {
     let ranking: Outlook.Ranking
+    var openCharts: ((Outlook.Ranking.Row) -> Void)? = nil
     @State var open = false
     @State var query = ""
 
@@ -394,9 +429,7 @@ struct RankingList: View {
             } else {
                 rows(ranking.rows)
             }
-            if let n = ranking.note, !n.isEmpty {
-                Text(n).font(.caption2).foregroundStyle(.secondary)
-            }
+
         }
     }
 
@@ -411,6 +444,8 @@ struct RankingList: View {
                 if i > 0 { Divider() }
                 if let s = row.screen {
                     NavigationLink(value: s) { line(row, link: true) }.buttonStyle(.plain)
+                } else if let c = row.charts, !c.isEmpty {
+                    Button { openCharts?(row) } label: { line(row, link: true, chart: true) }.buttonStyle(.plain)
                 } else {
                     line(row, link: false)
                 }
@@ -418,34 +453,82 @@ struct RankingList: View {
         }
     }
 
-    private func line(_ row: Outlook.Ranking.Row, link: Bool) -> some View {
-        HStack(spacing: 12) {
-            if let f = row.flag { Text(f).font(.title2) }
+    private func line(_ row: Outlook.Ranking.Row, link: Bool, chart: Bool = false) -> some View {
+        HStack(spacing: 10) {
+            if let code = row.code ?? Fmt.code(row.flag) {
+                CountryMark(code: code, size: 26)
+            } else {
+                Image(systemName: "fish").font(.callout.weight(.semibold)).foregroundStyle(Color.deep)
+                    .frame(width: 32)
+            }
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.label).font(.subheadline.weight(.semibold))
+                Text(row.label).font(.subheadline.weight(.semibold)).lineLimit(2)
                 if let sub = row.sub, !sub.isEmpty {
-                    Text(sub).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(sub).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 6)
-            VStack(alignment: .trailing, spacing: 3) {
-                if let v = row.value { Text(v).font(.subheadline.weight(.bold).monospacedDigit()) }
-                if let c = row.change {
-                    let t: Trend = c > 0.5 ? .up : c < -0.5 ? .down : .flat
-                    HStack(spacing: 2) {
-                        Image(systemName: t.icon).font(.system(size: 9, weight: .heavy))
-                        Text(abs(c) < 0.5 ? "0\u{00A0}%" : (c > 0 ? "+" : "−") + Fmt.number(abs(c), decimals: 0) + "\u{00A0}%")
-                    }
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(t.color(badWhenUp: false))
-                }
+            Spacer(minLength: 4)
+            figure(row.value, row.change)
+                .frame(minWidth: 64, alignment: .trailing)
+            if row.price != nil {
+                figure(row.price, row.priceChange)
+                    .frame(minWidth: 70, alignment: .trailing)
             }
             if link {
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                Image(systemName: chart ? "chart.bar.fill" : "chevron.right")
+                    .font(.caption2.weight(.bold)).foregroundStyle(chart ? Color.deep : Color.secondary)
             }
         }
         .padding(.vertical, 10)
         .contentShape(Rectangle())
+    }
+
+    /// A figure with its change underneath: "6.63 €/kg" / "↗ +2 %".
+    private func figure(_ value: String?, _ change: Double?) -> some View {
+        VStack(alignment: .trailing, spacing: 3) {
+            Text(value ?? "–").font(.footnote.weight(.bold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
+            if let c = change {
+                let t: Trend = c > 0.5 ? .up : c < -0.5 ? .down : .flat
+                HStack(spacing: 2) {
+                    Image(systemName: t.icon).font(.system(size: 8, weight: .heavy))
+                    Text(abs(c) < 0.5 ? "0\u{00A0}%" : (c > 0 ? "+" : "−") + Fmt.number(abs(c), decimals: 0) + "\u{00A0}%")
+                }
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(t.color(badWhenUp: false))
+            } else {
+                Text(" ").font(.caption2)
+            }
+        }
+    }
+}
+
+/// Small "i": the sources and how the figures are made, in a bubble.
+struct InfoButton: View {
+    let text: String
+    var title = "Sources"
+    @State var shown = false
+    var body: some View {
+        Button { shown = true } label: {
+            Image(systemName: "info.circle")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color.deep)
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .popover(isPresented: $shown, arrowEdge: .top) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(title, systemImage: "info.circle.fill")
+                        .font(.subheadline.weight(.bold)).foregroundStyle(Color.deep)
+                    Text(text).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(16)
+            }
+            .frame(idealWidth: 320, maxWidth: 340, maxHeight: 420)
+            .presentationCompactAdaptation(.popover)
+        }
     }
 }
 
@@ -563,7 +646,7 @@ struct NewsFeed: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if countries.count > 2 {
-                chips(countries, selection: $country) { $0 == "All" ? "🌍 All" : "\(flag($0)) \($0)" }
+                chips(countries, selection: $country) { $0 }
             }
             if themes.count > 2 {
                 chips(themes, selection: $theme) { $0 }
@@ -606,9 +689,15 @@ struct NewsRow: View {
     let title: String
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(item.flag ?? "🌍").font(.system(size: 26))
-                .frame(width: 44, height: 44)
-                .background(Color.deep.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Group {
+                if let code = Fmt.code(item.flag) {
+                    CountryMark(code: code, size: 26)
+                } else {
+                    Image(systemName: "globe").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.deep)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .background(Color.deep.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.callout.weight(.semibold)).foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -649,10 +738,12 @@ struct Card<Content: View>: View {
 struct Block<Content: View>: View {
     let title: String?
     let icon: String?
+    var info: String? = nil
     @ViewBuilder var content: Content
-    init(_ title: String?, icon: String?, @ViewBuilder content: () -> Content) {
+    init(_ title: String?, icon: String?, info: String? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
         self.icon = icon
+        self.info = info
         self.content = content()
     }
     var body: some View {
@@ -667,6 +758,8 @@ struct Block<Content: View>: View {
                             .background(Color.deep.opacity(0.14), in: Circle())
                     }
                     Text(title).font(.headline)
+                    Spacer(minLength: 4)
+                    if let info, !info.isEmpty { InfoButton(text: info) }
                 }
                 .padding(.horizontal, 4)
             }
@@ -680,6 +773,7 @@ struct Block<Content: View>: View {
 struct FreshnessLine: View {
     let meta: Outlook.Meta?
     let failed: Bool
+    var info: String? = nil
 
     var body: some View {
         let updated = Fmt.day(meta?.updated)
@@ -701,6 +795,8 @@ struct FreshnessLine: View {
                 if failed {
                     Label("Offline", systemImage: "wifi.slash").font(.caption).foregroundStyle(Color.alt)
                 }
+                Spacer(minLength: 4)
+                if let info, !info.isEmpty { InfoButton(text: info, title: "Sources and method") }
             }
             if let d = meta?.dataTo, !d.isEmpty {
                 Text("Latest data: \(d)").font(.caption).foregroundStyle(.secondary)
@@ -868,9 +964,7 @@ struct PriceTable: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.salmon.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            if let n = grid.note, !n.isEmpty {
-                Text(n).font(.caption2).foregroundStyle(.secondary)
-            }
+
         }
     }
 
@@ -891,6 +985,7 @@ struct PriceTable: View {
 
 struct SectionTable: View {
     let section: Outlook.Section
+    var showNote = true
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -912,7 +1007,7 @@ struct SectionTable: View {
                     }
                 }
             }
-            if let n = section.note, !n.isEmpty {
+            if showNote, let n = section.note, !n.isEmpty {
                 Text(n).font(.caption2).foregroundStyle(.secondary)
             }
         }

@@ -45,7 +45,10 @@ struct Outlook: Decodable, Sendable {
         enum CodingKeys: String, CodingKey { case label, value, change, cur, curLabel = "cur_label", range, extras, signed }
     }
 
-    struct Tile: Hashable, Sendable { let label, value, sub: String }
+    struct Tile: Hashable, Sendable {
+        let label, value, sub: String
+        var value2 = "", sub2 = ""     // optional second figure (e.g. price under volume)
+    }
 
     struct Driver: Hashable, Sendable { let kind, title, text: String }
 
@@ -100,16 +103,31 @@ struct Outlook: Decodable, Sendable {
     let priceTable: PriceGrid?
     let details: Details?
     let rankings: [Ranking]
+    let look: Look?
+
+    /// Colours of the key-figure card and the country code shown faintly behind it (market pages).
+    struct Look: Decodable, Hashable, Sendable {
+        let colors: [String]?
+        let mark: String?
+    }
 
     /// A ranked list (exports by country, imports by market...). A row with a screen opens it.
     struct Ranking: Decodable, Hashable, Sendable {
         struct Row: Decodable, Hashable, Sendable {
             let label: String
             let flag: String?
+            let code: String?
             let value: String?
             let sub: String?
             let change: Double?
+            let price: String?
+            let priceChange: Double?
             let screen: Screen?
+            let charts: [OutlookChart]?
+            enum CodingKeys: String, CodingKey {
+                case label, flag, code, value, sub, change, price, screen, charts
+                case priceChange = "price_change"
+            }
         }
         let title: String
         let icon: String?
@@ -156,7 +174,7 @@ struct Outlook: Decodable, Sendable {
         case lastYear = "last_year"
         case drivers, sections, links, method, basins, news, notification
         case priceTable = "price_table"
-        case details, rankings
+        case details, rankings, look
     }
 
     init(from decoder: Decoder) throws {
@@ -178,9 +196,11 @@ struct Outlook: Decodable, Sendable {
         priceTable = try? c.decodeIfPresent(PriceGrid.self, forKey: .priceTable)
         details = try? c.decodeIfPresent(Details.self, forKey: .details)
         rankings = (try? c.decodeIfPresent([Ranking].self, forKey: .rankings)) ?? []
+        look = try? c.decodeIfPresent(Look.self, forKey: .look)
 
         let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []
-        tiles = rawTiles.map { Tile(label: $0[safe: 0], value: $0[safe: 1], sub: $0[safe: 2]) }
+        tiles = rawTiles.map { Tile(label: $0[safe: 0], value: $0[safe: 1], sub: $0[safe: 2],
+                                    value2: $0[safe: 3], sub2: $0[safe: 4]) }
 
         let rawDrivers = (try? c.decodeIfPresent([[FlexString]].self, forKey: .drivers)) ?? []
         drivers = rawDrivers.map { Driver(kind: $0[safe: 0], title: $0[safe: 1], text: $0[safe: 2]) }
@@ -204,14 +224,20 @@ struct OutlookChart: Decodable, Hashable, Sendable {
         var id: String { group + "|" + series }
     }
 
-    let title: String
+    struct Period: Decodable, Hashable, Sendable {
+        let label: String
+        let groups: [Group]
+    }
+
+    var title: String
     let series: [Series]
-    let groups: [Group]
+    var groups: [Group]
     let note: String?
     let sqrt: Bool
     let dec: Int
+    let periods: [Period]      // same chart over other periods (month, year to date...): a switch above the chart
 
-    enum CodingKeys: String, CodingKey { case title, series, groups, note, sqrt, dec }
+    enum CodingKeys: String, CodingKey { case title, series, groups, note, sqrt, dec, periods }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -222,6 +248,7 @@ struct OutlookChart: Decodable, Hashable, Sendable {
         note = try? c.decodeIfPresent(String.self, forKey: .note)
         sqrt = (try? c.decodeIfPresent(Bool.self, forKey: .sqrt)) ?? false
         dec = (try? c.decodeIfPresent(Int.self, forKey: .dec)) ?? 1
+        periods = (try? c.decodeIfPresent([Period].self, forKey: .periods)) ?? []
     }
 
     var points: [Point] {

@@ -6,6 +6,36 @@ import Charts
 /// - by country, company, size...: horizontal bars, touch a group to bring it forward.
 struct BarChartView: View {
     let chart: OutlookChart
+    @State var period = 0
+
+    var body: some View {
+        if chart.periods.count > 1 {
+            VStack(alignment: .leading, spacing: 12) {
+                // Choose the period: the month, or the year so far...
+                Picker("Period", selection: $period) {
+                    ForEach(Array(chart.periods.enumerated()), id: \.offset) { i, p in Text(p.label).tag(i) }
+                }
+                .pickerStyle(.segmented)
+                BarChartBody(chart: shown).id(period)
+            }
+        } else {
+            BarChartBody(chart: chart)
+        }
+    }
+
+    private var shown: OutlookChart {
+        var c = chart
+        if period < chart.periods.count {
+            let p = chart.periods[period]
+            c.groups = p.groups
+            c.title = chart.title + ", " + p.label
+        }
+        return c
+    }
+}
+
+private struct BarChartBody: View {
+    let chart: OutlookChart
 
     private var unit: String { Fmt.unit(in: chart.title) }
 
