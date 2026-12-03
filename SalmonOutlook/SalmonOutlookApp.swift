@@ -5,6 +5,7 @@ import UserNotifications
 struct SalmonOutlookApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = OutlookStore()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -14,6 +15,16 @@ struct SalmonOutlookApp: App {
                     delegate.store = store
                     if let id = delegate.pending { store.notificationScreenID = id; delegate.pending = nil }
                 }
+        }
+        .onChange(of: phase) { _, p in
+            // Back in front: look for new alerts; going to the background: ask iOS to wake us later
+            if p == .active { Task { await AlertCenter.shared.check() } }
+            if p == .background { AlertCenter.scheduleBackground() }
+        }
+        // iOS wakes the app now and then: check the alerts, then book the next wake-up
+        .backgroundTask(.appRefresh(AlertCenter.taskID)) {
+            await AlertCenter.scheduleBackground()
+            await AlertCenter.shared.check()
         }
     }
 }
@@ -26,6 +37,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        AlertCenter.registerCategories()
         return true
     }
 
@@ -36,7 +48,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let id = response.notification.request.content.userInfo["screen"] as? String else { return }
+        let info = response.notification.request.content.userInfo
+        // "Read the article" under an expanded alert
+        if response.actionIdentifier == "read", let s = info["url"] as? String, let u = URL(string: s) {
+            await MainActor.run { UIApplication.shared.open(u) }
+            return
+        }
+        guard let id = info["screen"] as? String else { return }
         await MainActor.run {
             if let store = self.store { store.notificationScreenID = id } else { self.pending = id }
         }

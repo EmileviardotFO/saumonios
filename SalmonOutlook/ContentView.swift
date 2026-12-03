@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var barFolded = false
     @State private var searching = false
     @State private var notifNotice: NotifNotice? = nil
+    @State private var showSettings = false
     enum NotifNotice { case scheduled, denied }
     @State private var pushed: [Screen] = []
 
@@ -108,16 +109,7 @@ struct ContentView: View {
                     searching = true
                 } test: {
                     withAnimation(.snappy) { menuOpen = false }
-                    // The alert page, or a built-in fallback if the manifest in cache is older
-                    let alert = store.manifest.alerts.first
-                        ?? Screen(id: "alert_gb_mortality", title: "Scotland mortality report",
-                                  file: "app/alert_gb_mortality.json", icon: "bell.badge.fill", intro: nil)
-                    Task {
-                        switch await Notifier.simulate(alert, store: store) {
-                        case .scheduled: notifNotice = .scheduled
-                        case .denied: notifNotice = .denied
-                        }
-                    }
+                    showSettings = true
                 } close: {
                     withAnimation(.spring(duration: 0.45, bounce: 0.18)) { menuOpen = false }
                 }
@@ -141,6 +133,7 @@ struct ContentView: View {
         .sheet(isPresented: $searching) {
             SearchScreen { s in open(s) }
         }
+        .sheet(isPresented: $showSettings) { SettingsScreen() }
         // Page opened by tapping a notification: the whole report, ready to read
         .sheet(item: notificationScreen) { s in
             NavigationStack {
@@ -471,7 +464,7 @@ struct SideMenu: View {
 
                 Divider().padding(.horizontal, 20)
                 Button(action: test) {
-                    Label("Try a notification (in 5 s)", systemImage: "bell.badge").font(.subheadline.weight(.medium))
+                    Label("Settings and notifications", systemImage: "gearshape").font(.subheadline.weight(.medium))
                 }
                 .padding(.horizontal, 20).padding(.top, 16)
                 Link(destination: Source.site) {
