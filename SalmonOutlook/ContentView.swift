@@ -22,6 +22,16 @@ struct ContentView: View {
         let id = sectionID[category.id]
         return category.screens.first { $0.id == id } ?? category.screens[0]
     }
+    /// The bottom bar follows the page: inside a market, its own sections (overview, by origin, by product).
+    private var bar: AppTab {
+        if let top = pushed.last, let o = store.outlook(top.id), !o.subpages.isEmpty {
+            return AppTab(id: "sub_" + (o.subpages.first?.id ?? top.id), title: o.name, icon: "globe",
+                          flag: o.look?.mark, colors: nil, screens: o.subpages)
+        }
+        if !pushed.isEmpty { return AppTab(id: "none", title: "", icon: "circle", screens: []) }
+        return category
+    }
+
     private var colors: [Color]? {
         guard let c = category.colors, c.count == 2 else { return nil }
         return c.map { Color(hex: $0) }
@@ -60,16 +70,25 @@ struct ContentView: View {
                      ? "Allow notifications for Salmon Outlook in Settings, then try again."
                      : "It arrives in 5 seconds. Lock your phone or stay here, then tap it to open the report.")
             }
+            .onChange(of: pushed) { _, _ in withAnimation(.snappy) { barFolded = false } }
             .scaleEffect(menuOpen ? 0.94 : 1, anchor: .trailing)
             .blur(radius: menuOpen ? 2 : 0)
 
-            if category.screens.count > 1 && !menuOpen {
-                SectionBar(category: category, selected: section.id, folded: $barFolded) { id in
-                    withAnimation(.snappy) {
-                        sectionID[category.id] = id
-                        pushed = []
+            if bar.screens.count > 1 && !menuOpen {
+                SectionBar(category: bar, selected: pushed.last?.id ?? section.id, folded: $barFolded) { id in
+                    if pushed.isEmpty {
+                        withAnimation(.snappy) {
+                            sectionID[category.id] = id
+                            pushed = []
+                        }
+                    } else if let s = bar.screens.first(where: { $0.id == id }) {
+                        // Inside a page with its own sections: switch section in place, no push animation
+                        var t = Transaction()
+                        t.disablesAnimations = true
+                        withTransaction(t) { pushed[pushed.count - 1] = s }
                     }
                 }
+                .id(bar.id)
                 .padding(.horizontal, 14)
                 .padding(.bottom, 4)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -209,7 +228,8 @@ struct PageTitle: View {
     @Environment(OutlookStore.self) private var store
     var body: some View {
         let name = store.outlook(screen.id)?.name ?? screen.title
-        Text(name.components(separatedBy: " · ").last ?? name)
+        let parts = name.components(separatedBy: " · ")
+        Text(parts.first == "Markets" && parts.count > 1 ? parts[1] : (parts.first ?? name))
             .font(.system(size: 20, weight: .bold, design: .rounded))
             .lineLimit(1).minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity)
@@ -307,9 +327,9 @@ extension View {
     /// Liquid Glass on iOS 26+, frosted material before.
     @ViewBuilder func glassCapsule() -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: Capsule())
+            self.glassEffect(.regular.tint(Color.card.opacity(0.72)).interactive(), in: Capsule())
         } else {
-            self.background(.ultraThinMaterial, in: Capsule())
+            self.background(.regularMaterial, in: Capsule())
                 .overlay(Capsule().stroke(Color.cardStroke, lineWidth: 1))
                 .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
         }
@@ -317,9 +337,9 @@ extension View {
 
     @ViewBuilder func glassCircle() -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: Circle())
+            self.glassEffect(.regular.tint(Color.card.opacity(0.72)).interactive(), in: Circle())
         } else {
-            self.background(.ultraThinMaterial, in: Circle())
+            self.background(.regularMaterial, in: Circle())
                 .overlay(Circle().stroke(Color.cardStroke, lineWidth: 1))
                 .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
         }

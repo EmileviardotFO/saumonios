@@ -104,6 +104,7 @@ struct Outlook: Decodable, Sendable {
     let details: Details?
     let rankings: [Ranking]
     let look: Look?
+    let subpages: [Screen]      // a page with its own sections (a market: overview, by origin, by product)
 
     /// Colours of the key-figure card and the country code shown faintly behind it (market pages).
     struct Look: Decodable, Hashable, Sendable {
@@ -174,7 +175,7 @@ struct Outlook: Decodable, Sendable {
         case lastYear = "last_year"
         case drivers, sections, links, method, basins, news, notification
         case priceTable = "price_table"
-        case details, rankings, look
+        case details, rankings, look, subpages
     }
 
     init(from decoder: Decoder) throws {
@@ -197,6 +198,7 @@ struct Outlook: Decodable, Sendable {
         details = try? c.decodeIfPresent(Details.self, forKey: .details)
         rankings = (try? c.decodeIfPresent([Ranking].self, forKey: .rankings)) ?? []
         look = try? c.decodeIfPresent(Look.self, forKey: .look)
+        subpages = (try? c.decodeIfPresent([Screen].self, forKey: .subpages)) ?? []
 
         let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []
         tiles = rawTiles.map { Tile(label: $0[safe: 0], value: $0[safe: 1], sub: $0[safe: 2],

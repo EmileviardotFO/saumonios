@@ -317,11 +317,14 @@ struct HeroCard: View {
             in: RoundedRectangle(cornerRadius: 26, style: .continuous)
         )
         .background(alignment: .bottomTrailing) {
-            if let mark, !mark.isEmpty {
-                Text(mark)
-                    .font(.system(size: 150, weight: .black, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.08))
-                    .offset(x: 12, y: 30)
+            if let mark, FlatFlag.has(mark) {
+                // The country's flag, large and faint, in the corner of the card
+                FlatFlag(code: mark)
+                    .frame(width: 240, height: 160)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .opacity(0.16)
+                    .rotationEffect(.degrees(-8))
+                    .offset(x: 50, y: 40)
                     .allowsHitTesting(false)
             }
         }
