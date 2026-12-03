@@ -99,6 +99,25 @@ struct Outlook: Decodable, Sendable {
     let notification: NotificationText?
     let priceTable: PriceGrid?
     let details: Details?
+    let rankings: [Ranking]
+
+    /// A ranked list (exports by country, imports by market...). A row with a screen opens it.
+    struct Ranking: Decodable, Hashable, Sendable {
+        struct Row: Decodable, Hashable, Sendable {
+            let label: String
+            let flag: String?
+            let value: String?
+            let sub: String?
+            let change: Double?
+            let screen: Screen?
+        }
+        let title: String
+        let icon: String?
+        let note: String?
+        let collapsed: Bool?
+        let searchable: Bool?
+        let rows: [Row]
+    }
 
     /// Charts opened by tapping the main card, a tile or a row of the price table.
     struct Details: Decodable, Hashable, Sendable {
@@ -137,7 +156,7 @@ struct Outlook: Decodable, Sendable {
         case lastYear = "last_year"
         case drivers, sections, links, method, basins, news, notification
         case priceTable = "price_table"
-        case details
+        case details, rankings
     }
 
     init(from decoder: Decoder) throws {
@@ -158,6 +177,7 @@ struct Outlook: Decodable, Sendable {
         notification = try? c.decodeIfPresent(NotificationText.self, forKey: .notification)
         priceTable = try? c.decodeIfPresent(PriceGrid.self, forKey: .priceTable)
         details = try? c.decodeIfPresent(Details.self, forKey: .details)
+        rankings = (try? c.decodeIfPresent([Ranking].self, forKey: .rankings)) ?? []
 
         let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []
         tiles = rawTiles.map { Tile(label: $0[safe: 0], value: $0[safe: 1], sub: $0[safe: 2]) }

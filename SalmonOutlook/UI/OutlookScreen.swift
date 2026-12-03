@@ -45,6 +45,9 @@ struct OutlookScreen: View {
                             }
                         }
                     }
+                    ForEach(o.rankings, id: \.self) { rk in
+                        Block(rk.title, icon: rk.icon ?? "list.number") { RankingList(ranking: rk) }
+                    }
                     if !o.news.isEmpty { NewsFeed(items: o.news) }
                     if !o.basins.isEmpty {
                         BasinsBlock(rows: o.basins, unit: Fmt.unit(in: o.headline?.label ?? ""))
@@ -353,6 +356,96 @@ struct TilesGrid: View {
                 .onTapGesture { if hasChart { onTap?(i) } }
             }
         }
+    }
+}
+
+/// Countries or markets, one per line: flag, name, detail, volume and change. Tap a line to open its page.
+struct RankingList: View {
+    let ranking: Outlook.Ranking
+    @State var open = false
+    @State var query = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if ranking.collapsed == true {
+                Button {
+                    withAnimation(.snappy) { open.toggle() }
+                } label: {
+                    HStack {
+                        Text(open ? "Hide the list" : "Show all \(ranking.rows.count)")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption.weight(.bold))
+                    }
+                    .foregroundStyle(Color.deep)
+                }
+                .buttonStyle(.plain)
+                if open {
+                    if ranking.searchable == true {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                            TextField("Country", text: $query).textInputAutocapitalization(.words).autocorrectionDisabled()
+                        }
+                        .padding(10)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    rows(filtered)
+                }
+            } else {
+                rows(ranking.rows)
+            }
+            if let n = ranking.note, !n.isEmpty {
+                Text(n).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var filtered: [Outlook.Ranking.Row] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? ranking.rows : ranking.rows.filter { $0.label.lowercased().contains(q) }
+    }
+
+    @ViewBuilder private func rows(_ list: [Outlook.Ranking.Row]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(list.enumerated()), id: \.offset) { i, row in
+                if i > 0 { Divider() }
+                if let s = row.screen {
+                    NavigationLink(value: s) { line(row, link: true) }.buttonStyle(.plain)
+                } else {
+                    line(row, link: false)
+                }
+            }
+        }
+    }
+
+    private func line(_ row: Outlook.Ranking.Row, link: Bool) -> some View {
+        HStack(spacing: 12) {
+            if let f = row.flag { Text(f).font(.title2) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.label).font(.subheadline.weight(.semibold))
+                if let sub = row.sub, !sub.isEmpty {
+                    Text(sub).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 3) {
+                if let v = row.value { Text(v).font(.subheadline.weight(.bold).monospacedDigit()) }
+                if let c = row.change {
+                    let t: Trend = c > 0.5 ? .up : c < -0.5 ? .down : .flat
+                    HStack(spacing: 2) {
+                        Image(systemName: t.icon).font(.system(size: 9, weight: .heavy))
+                        Text(abs(c) < 0.5 ? "0\u{00A0}%" : (c > 0 ? "+" : "−") + Fmt.number(abs(c), decimals: 0) + "\u{00A0}%")
+                    }
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(t.color(badWhenUp: false))
+                }
+            }
+            if link {
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 }
 
