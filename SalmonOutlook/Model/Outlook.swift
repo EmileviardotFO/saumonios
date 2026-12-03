@@ -98,6 +98,21 @@ struct Outlook: Decodable, Sendable {
     let news: [NewsItem]
     let notification: NotificationText?
     let priceTable: PriceGrid?
+    let details: Details?
+
+    /// Charts opened by tapping the main card, a tile or a row of the price table.
+    struct Details: Decodable, Hashable, Sendable {
+        let hero: [OutlookChart]
+        let tiles: [[OutlookChart]?]
+        let prices: [[OutlookChart]]
+        enum CodingKeys: String, CodingKey { case hero, tiles, prices }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            hero = (try? c.decodeIfPresent([OutlookChart].self, forKey: .hero)) ?? []
+            tiles = (try? c.decodeIfPresent([[OutlookChart]?].self, forKey: .tiles)) ?? []
+            prices = (try? c.decodeIfPresent([[OutlookChart]].self, forKey: .prices)) ?? []
+        }
+    }
 
     /// Spot price by size group, in several currencies, with the change on a year in each one.
     struct PriceGrid: Decodable, Hashable, Sendable {
@@ -122,6 +137,7 @@ struct Outlook: Decodable, Sendable {
         case lastYear = "last_year"
         case drivers, sections, links, method, basins, news, notification
         case priceTable = "price_table"
+        case details
     }
 
     init(from decoder: Decoder) throws {
@@ -141,6 +157,7 @@ struct Outlook: Decodable, Sendable {
         news = (try? c.decodeIfPresent([NewsItem].self, forKey: .news)) ?? []
         notification = try? c.decodeIfPresent(NotificationText.self, forKey: .notification)
         priceTable = try? c.decodeIfPresent(PriceGrid.self, forKey: .priceTable)
+        details = try? c.decodeIfPresent(Details.self, forKey: .details)
 
         let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []
         tiles = rawTiles.map { Tile(label: $0[safe: 0], value: $0[safe: 1], sub: $0[safe: 2]) }

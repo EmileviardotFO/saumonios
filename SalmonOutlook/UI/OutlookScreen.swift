@@ -8,6 +8,7 @@ struct OutlookScreen: View {
     var colors: [Color]? = nil
     var onScroll: ((Bool) -> Void)? = nil      // true = scrolling down (content goes up)
     @Environment(OutlookStore.self) private var store
+    @State var detail: DetailCharts? = nil
 
     var body: some View {
         ScrollView {
@@ -20,11 +21,30 @@ struct OutlookScreen: View {
                         IntroCard(text: intro)
                     }
                     FreshnessLine(meta: o.meta, failed: store.failed.contains(screen.id))
-                    if let h = o.headline { HeroCard(headline: h, colors: colors) }
-                    if let t = o.priceTable {
-                        Block(t.title, icon: "scalemass") { PriceTable(grid: t) }
+                    if let h = o.headline {
+                        let charts = o.details?.hero ?? []
+                        HeroCard(headline: h, colors: colors, tappable: !charts.isEmpty)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if !charts.isEmpty { detail = DetailCharts(title: h.label, charts: charts) }
+                            }
                     }
-                    if !o.tiles.isEmpty { TilesGrid(tiles: o.tiles) }
+                    if let t = o.priceTable {
+                        Block(t.title, icon: "scalemass") {
+                            PriceTable(grid: t, tappable: !(o.details?.prices.isEmpty ?? true)) { i in
+                                if let p = o.details?.prices, i < p.count, !p[i].isEmpty {
+                                    detail = DetailCharts(title: "Spot price, \(t.rows[i].label)", charts: p[i])
+                                }
+                            }
+                        }
+                    }
+                    if !o.tiles.isEmpty {
+                        TilesGrid(tiles: o.tiles, charts: o.details?.tiles ?? []) { i in
+                            if let d = o.details?.tiles, i < d.count, let c = d[i], !c.isEmpty {
+                                detail = DetailCharts(title: o.tiles[i].label, charts: c)
+                            }
+                        }
+                    }
                     if !o.news.isEmpty { NewsFeed(items: o.news) }
                     if !o.basins.isEmpty {
                         BasinsBlock(rows: o.basins, unit: Fmt.unit(in: o.headline?.label ?? ""))
@@ -76,6 +96,7 @@ struct OutlookScreen: View {
         .modifier(ScrollDirection(onScroll: onScroll))
         .background(Color.appBackground.ignoresSafeArea())
         .refreshable { await store.refresh(screen) }
+        .sheet(item: $detail) { d in DetailSheet(detail: d) }
         .task { await store.refresh(screen) }
     }
 }
@@ -192,15 +213,20 @@ struct IntroCard: View {
 struct HeroCard: View {
     let headline: Outlook.Headline
     var colors: [Color]? = nil
+    var tappable = false
 
     var body: some View {
         let unit = Fmt.unit(in: headline.label)
         let bad = Trend.badWhenUp(headline.label)
         VStack(alignment: .leading, spacing: 12) {
-            Text(headline.label)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top) {
+                Text(headline.label)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if tappable { ChartHint(light: true) }
+            }
             HStack(alignment: .center, spacing: 12) {
                 if let v = headline.value, headline.signed == true {
                     let t: Trend = v > 0.5 ? .up : v < -0.5 ? .down : .flat
@@ -291,14 +317,21 @@ extension String {
 /// Four key numbers: what it is (with period), the number, and an arrow you read in a glance.
 struct TilesGrid: View {
     let tiles: [Outlook.Tile]
+    var charts: [[OutlookChart]?] = []
+    var onTap: ((Int) -> Void)? = nil
     var body: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            ForEach(tiles, id: \.self) { t in
+            ForEach(Array(tiles.enumerated()), id: \.offset) { i, t in
                 let trend = Trend.of(t.sub) ?? Trend.of(t.value) ?? Trend.compare(t.value, t.sub)
                 let bad = Trend.badWhenUp(t.label)
+                let hasChart = i < charts.count && !(charts[i]?.isEmpty ?? true)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(t.label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .top, spacing: 6) {
+                        Text(t.label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        if hasChart { ChartHint(light: false) }
+                    }
                     Spacer(minLength: 0)
                     HStack(alignment: .center, spacing: 8) {
                         Text(Fmt.minus(t.value)).font(.system(.title2, design: .rounded).weight(.bold))
@@ -316,8 +349,57 @@ struct TilesGrid: View {
                 .padding(14)
                 .background(Color.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.cardStroke, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .onTapGesture { if hasChart { onTap?(i) } }
             }
         }
+    }
+}
+
+/// Small chart icon: this card opens a chart when tapped.
+struct ChartHint: View {
+    var light: Bool
+    var body: some View {
+        Image(systemName: "chart.bar.fill")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(light ? Color.white.opacity(0.85) : Color.deep)
+            .padding(6)
+            .background(light ? Color.white.opacity(0.18) : Color.deep.opacity(0.12), in: Circle())
+            .accessibilityLabel("Tap for a chart")
+    }
+}
+
+/// The charts behind a card, in a sheet.
+struct DetailCharts: Identifiable, Hashable {
+    let id = UUID()
+    let title: String
+    let charts: [OutlookChart]
+}
+
+struct DetailSheet: View {
+    let detail: DetailCharts
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    ForEach(Array(detail.charts.enumerated()), id: \.offset) { _, c in
+                        Block(nil, icon: nil) { BarChartView(chart: c) }
+                    }
+                }
+                .padding(16)
+            }
+            .background(Color.appBackground.ignoresSafeArea())
+            .navigationTitle(detail.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -643,6 +725,8 @@ struct KindTag: View {
 /// currency. The gap between the columns is the exchange-rate effect, spelled out underneath.
 struct PriceTable: View {
     let grid: Outlook.PriceGrid
+    var tappable = false
+    var onTap: ((Int) -> Void)? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 10) {
@@ -657,15 +741,25 @@ struct PriceTable: View {
                     if total { Divider() }
                     GridRow(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(row.label).font(.subheadline.weight(.semibold))
+                            HStack(spacing: 4) {
+                                Text(row.label).font(.subheadline.weight(.semibold))
+                                if tappable {
+                                    Image(systemName: "chart.bar.fill").font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(Color.deep)
+                                }
+                            }
                             if let sub = row.sub { Text(sub).font(.caption2).foregroundStyle(.secondary) }
                         }
+                        .contentShape(Rectangle())
+                        .onTapGesture { onTap?(n) }
                         ForEach(row.vals, id: \.cur) { cell in
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text(cell.price.map { Fmt.number($0, decimals: 2) } ?? "–")
                                     .font(.subheadline.monospacedDigit().weight(total ? .bold : .medium))
                                 change(cell.change)
                             }
+                            .contentShape(Rectangle())
+                            .onTapGesture { onTap?(n) }
                         }
                     }
                 }
