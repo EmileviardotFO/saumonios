@@ -24,8 +24,10 @@ struct OutlookScreen: View {
                         IntroCard(text: intro, title: o.introTitle ?? "In short")
                     }
                     if let g = o.gen { GenInsight(gen: g) }
+                    if let b = o.big { IntroCard(text: b.insight.joined(separator: "\n"), title: "Big fish, where things stand") }
                     FreshnessLine(meta: o.meta, failed: store.failed.contains(screen.id), info: o.method)
                     if let g = o.gen { GenerationsView(gen: g) }
+                    if let b = o.big { BigFishView(big: b) }
                     if let h = o.headline {
                         let charts = o.details?.hero ?? []
                         HeroCard(headline: h,

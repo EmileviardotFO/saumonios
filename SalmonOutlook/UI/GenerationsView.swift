@@ -4,7 +4,7 @@ import Charts
 // Norway, Generations page: big fish by quarter, grades, smolts, growth, zones.
 // Colours: slate blue for this year, greys for earlier years, hatched blue for forecasts.
 
-private enum GC {
+enum GC {
     static let blue = Color(light: "#185FA5", dark: "#5DA0E6")
     static let light = Color(light: "#85B7EB", dark: "#3E77B5")
     static let dark = Color(light: "#0C447C", dark: "#9CC8F2")
@@ -17,7 +17,7 @@ private enum GC {
     static let down = Color(light: "#A32D2D", dark: "#F09595")
 }
 
-private func pctChange(_ a: Double?, _ b: Double?) -> Double? {
+func pctChange(_ a: Double?, _ b: Double?) -> Double? {
     guard let a, let b, b != 0 else { return nil }
     return (a / b - 1) * 100
 }
@@ -26,7 +26,7 @@ private extension Array {
     subscript(item i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
-private func signed(_ v: Double) -> String { (v >= 0 ? "+" : "") + String(format: "%.0f", v) + " %" }
+func signed(_ v: Double) -> String { (v >= 0 ? "+" : "") + String(format: "%.0f", v) + " %" }
 
 /// The summary at the top of the page.
 struct GenInsight: View {
@@ -89,7 +89,7 @@ struct GenerationsView: View {
     }
 }
 
-private struct SectionLabel: View {
+struct SectionLabel: View {
     let text: String
     init(_ t: String) { text = t }
     var body: some View {
@@ -98,7 +98,7 @@ private struct SectionLabel: View {
     }
 }
 
-private struct GenCard<Content: View>: View {
+struct GenCard<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 8) { content }
@@ -109,7 +109,7 @@ private struct GenCard<Content: View>: View {
     }
 }
 
-private struct CardTitle: View {
+struct CardTitle: View {
     let title: String
     var note: String? = nil
     var body: some View {
@@ -118,12 +118,12 @@ private struct CardTitle: View {
     }
 }
 
-private struct VLine: Shape {
+struct VLine: Shape {
     func path(in r: CGRect) -> Path { Path { p in p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.midX, y: r.maxY)) } }
 }
 
 /// Diagonal stripes, for forecasts.
-private struct Hatch: Shape {
+struct Hatch: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path()
         var x = -r.height
@@ -138,8 +138,10 @@ private struct Hatch: Shape {
 
 // MARK: - 6 kg+ and 5 kg+ by quarter
 
-private struct QuarterChart: View {
+/// Shared with the Big fish page (BigFishView).
+struct QuarterChart: View {
     let block: GenData.Quarters
+    var actualLabel = "Register"
     private let colors = [GC.grey1, GC.grey2, GC.grey3]
 
     var body: some View {
@@ -161,7 +163,7 @@ private struct QuarterChart: View {
                 legend(GC.grey1, "3 years earlier"); legend(GC.grey2, "2 years"); legend(GC.grey3, "1 year")
             }
             HStack(spacing: 12) {
-                legend(GC.blue, "Register")
+                legend(GC.blue, actualLabel)
                 HStack(spacing: 4) {
                     ZStack { RoundedRectangle(cornerRadius: 2).fill(GC.pale); Hatch().stroke(GC.light, lineWidth: 1.2).clipShape(RoundedRectangle(cornerRadius: 2)) }
                         .frame(width: 9, height: 9)
