@@ -107,6 +107,8 @@ struct Outlook: Decodable, Sendable {
     let seaMap: SeaMap?
     let introTitle: String?
     let brief: Brief?
+    /// Norway, Generations page (a page of its own, drawn by GenerationsView).
+    let gen: GenData?
 
     /// "The week in brief" on the home page.
     struct Brief: Decodable, Hashable, Sendable {
@@ -243,7 +245,7 @@ struct Outlook: Decodable, Sendable {
         case drivers, sections, links, method, basins, news, notification
         case priceTable = "price_table"
         case details, rankings, look, subpages
-        case seaMap = "map", tileMeta = "tile_meta", introTitle = "intro_title", brief
+        case seaMap = "map", tileMeta = "tile_meta", introTitle = "intro_title", brief, gen
     }
 
     init(from decoder: Decoder) throws {
@@ -270,6 +272,7 @@ struct Outlook: Decodable, Sendable {
         seaMap = try? c.decodeIfPresent(SeaMap.self, forKey: .seaMap)
         introTitle = try? c.decodeIfPresent(String.self, forKey: .introTitle)
         brief = try? c.decodeIfPresent(Brief.self, forKey: .brief)
+        gen = try? c.decodeIfPresent(GenData.self, forKey: .gen)
         tileMeta = (try? c.decodeIfPresent([TileMeta?].self, forKey: .tileMeta)) ?? []
 
         let rawTiles = (try? c.decodeIfPresent([[FlexString]].self, forKey: .tiles)) ?? []

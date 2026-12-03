@@ -23,7 +23,9 @@ struct OutlookScreen: View {
                     } else if let intro = screen.intro ?? o.intro, !intro.isEmpty {
                         IntroCard(text: intro, title: o.introTitle ?? "In short")
                     }
+                    if let g = o.gen { GenInsight(gen: g) }
                     FreshnessLine(meta: o.meta, failed: store.failed.contains(screen.id), info: o.method)
+                    if let g = o.gen { GenerationsView(gen: g) }
                     if let h = o.headline {
                         let charts = o.details?.hero ?? []
                         HeroCard(headline: h,
