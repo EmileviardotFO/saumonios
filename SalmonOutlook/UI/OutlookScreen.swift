@@ -207,12 +207,71 @@ struct IntroCard: View {
             }
             .buttonStyle(.plain)
             if open {
-                Text(text).font(.callout).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(IntroCard.points(text).enumerated()), id: \.offset) { _, p in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            marker(p)
+                            Text(IntroCard.styled(p)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(.top, 2)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.deep.opacity(0.10), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    /// An arrow when the point says something went up or down, otherwise a small dot.
+    @ViewBuilder private func marker(_ p: String) -> some View {
+        if let t = Trend.of(p) {
+            Image(systemName: t.icon)
+                .font(.system(size: 10, weight: .heavy))
+                .foregroundStyle(.white)
+                .frame(width: 18, height: 18)
+                .background(t.color(badWhenUp: Trend.badWhenUp(p)), in: Circle())
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
+        } else {
+            Circle().fill(Color.deep).frame(width: 6, height: 6)
+                .frame(width: 18)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+        }
+    }
+
+    /// One point per sentence, shorter wording.
+    static func points(_ text: String) -> [String] {
+        var t = text
+        for (a, b) in [(" thousand tonnes of salmon (whole-fish equivalent)", " kt of salmon"),
+                       (" (whole-fish equivalent)", ""), (" thousand tonnes", " kt"),
+                       (" on a year earlier", " on a year"), (" than a year earlier", " than a year ago")] {
+            t = t.replacingOccurrences(of: a, with: b)
+        }
+        var out: [String] = []
+        var cur = ""
+        let chars = Array(t)
+        for (i, c) in chars.enumerated() {
+            cur.append(c)
+            let next = i + 1 < chars.count ? chars[i + 1] : " "
+            let after = i + 2 < chars.count ? chars[i + 2] : "A"
+            if (c == "." || c == "!" || c == "?") && next == " " && (after.isUppercase || after.isNumber) {
+                out.append(cur.trimmingCharacters(in: .whitespaces)); cur = ""
+            }
+        }
+        let last = cur.trimmingCharacters(in: .whitespaces)
+        if !last.isEmpty { out.append(last) }
+        return out
+    }
+
+    /// Figures in bold, and the words before a colon ("Main origins:") as a bold label.
+    static func styled(_ p: String) -> AttributedString {
+        var out = Fmt.emphasised(p)
+        if let colon = p.firstIndex(of: ":"), p.distance(from: p.startIndex, to: colon) < 28,
+           let r = out.range(of: String(p[...colon])) {
+            out[r].inlinePresentationIntent = .stronglyEmphasized
+            out[r].foregroundColor = Color.deep
+        }
+        return out
     }
 }
 

@@ -111,7 +111,7 @@ enum Fmt {
         let text = raw.replacingOccurrences(of: #"(\d) (?=(kt|%|kg|tonnes|t\b|M\b))"#, with: "$1\u{00A0}",
                                             options: .regularExpression)
         var out = AttributedString(text)
-        guard let regex = try? Regex(#"[−+\-]?\d[\d.,\u{202F}]*\s?(?:kt|%|kg|tonnes|t\b|M\b)"#) else { return out }
+        guard let regex = try? Regex(#"[−+\-]?\d[\d.,\u{202F}]*\s?(?:kt|%|€/kg|\$/kg|NOK/kg|kg|°C|tonnes|t\b|M\b)"#) else { return out }
         for match in text.matches(of: regex) {
             if let range = Range(match.range, in: out) {
                 out[range].inlinePresentationIntent = .stronglyEmphasized
