@@ -541,6 +541,8 @@ struct RankingList: View {
                     NavigationLink(value: s) { line(row, link: true) }.buttonStyle(.plain)
                 } else if let c = row.charts, !c.isEmpty {
                     Button { openCharts?(row) } label: { line(row, link: true, chart: true) }.buttonStyle(.plain)
+                } else if let u = row.url, let url = URL(string: u) {
+                    Link(destination: url) { line(row, link: true) }.buttonStyle(.plain)
                 } else {
                     line(row, link: false)
                 }
@@ -866,39 +868,45 @@ struct NewsRow: View {
     let item: Outlook.NewsItem
     let title: String
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Group {
-                if let code = Fmt.code(item.flag) {
-                    CountryMark(code: code, size: 26)
-                } else {
-                    Image(systemName: "globe").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.deep)
+        VStack(alignment: .leading, spacing: 5) {
+            // same look as the top stories: tags, a firm title, source and date
+            HStack(spacing: 5) {
+                if let t = item.themes?.first, !t.isEmpty {
+                    Text(t.capitalizedFirst).font(.caption2.weight(.medium))
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .foregroundStyle(Color.deep)
+                        .background(Color.deep.opacity(0.12), in: Capsule())
+                }
+                if let b = item.basin, !b.isEmpty, b != "World" {
+                    HStack(spacing: 4) {
+                        if let code = Fmt.code(item.flag) { CountryMark(code: code, size: 12) }
+                        Text(b)
+                    }
+                    .font(.caption2.weight(.medium))
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .foregroundStyle(Color(red: 0.05, green: 0.27, blue: 0.49))
+                    .background(Color(red: 0.22, green: 0.54, blue: 0.87).opacity(0.12), in: Capsule())
                 }
             }
-            .frame(width: 44, height: 44)
-            .background(Color.deep.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.callout.weight(.semibold)).foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 6) {
-                    Text(item.source).font(.caption.weight(.semibold)).foregroundStyle(Color.deep)
-                    if let d = Fmt.day(item.date) {
-                        Text("· \(d.formatted(.dateTime.day().month(.abbreviated)))").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let m = item.more, m > 0 {
-                        Text("· +\(m) articles").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.up.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
-                }
-                if title != item.title {
-                    Text("Translated · original: \(item.title)").font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
-                }
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 4) {
+                Text(item.source)
+                if let d = Fmt.day(item.date) { Text("· \(d.formatted(.dateTime.day().month(.abbreviated)))") }
+                if let m = item.more, m > 0 { Text("· +\(m) articles") }
+                if let l = item.lang, l != "en" { Text("· translated") }
+                Image(systemName: "arrow.up.right.square")
+            }
+            .font(.caption)
+            .foregroundStyle(Color.deep)
+            if title != item.title {
+                Text("Original: \(item.title)").font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.cardStroke, lineWidth: 1))
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.cardStroke, lineWidth: 1))
         .contentShape(Rectangle())
     }
 }

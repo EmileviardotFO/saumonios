@@ -177,8 +177,9 @@ struct Outlook: Decodable, Sendable {
             let charts: [OutlookChart]?
             let icon: String?
             let parts: [Part]?
+            let url: String?
             enum CodingKeys: String, CodingKey {
-                case label, flag, code, value, sub, change, price, screen, charts, icon, parts
+                case label, flag, code, value, sub, change, price, screen, charts, icon, parts, url
                 case priceChange = "price_change"
             }
         }
