@@ -39,7 +39,7 @@ struct BigFishView: View {
         let size = six ? "6 kg+" : "5 kg+"
         if country == "ALL" {
             guard let t = big.total else { return nil }
-            return GenData.Quarters(title: "\(size) harvested, five countries", note: "kt gutted, measured and estimated", groups: six ? t.six : t.five)
+            return GenData.Quarters(title: "\(size) harvested, \(big.countries.count) countries", note: "kt gutted, measured and estimated", groups: six ? t.six : t.five)
         }
         guard let c = big.countries.first(where: { $0.id == country }) else { return nil }
         return GenData.Quarters(title: "\(size) harvested, \(c.name)", note: "kt gutted, \(c.quality)", groups: six ? c.groups6 : c.groups5)
@@ -70,6 +70,16 @@ struct BigFishView: View {
 private struct YearStack: View {
     let big: BigData
     let six: Bool
+
+    /// Names the countries whose figures are weak, from the data: no country is written in the code.
+    private var caveat: String {
+        let rough = big.countries.filter { $0.quality == "rough" }.map(\.name)
+        let theory = big.countries.filter { $0.quality == "theoretical" }.map(\.name)
+        var s = "Hatched: forecast."
+        if !rough.isEmpty { s += " \(rough.joined(separator: ", ")): rough figure (no size statistics by month)." }
+        if !theory.isEmpty { s += " \(theory.joined(separator: ", ")): theoretical (no size statistics at all)." }
+        return s
+    }
 
     var body: some View {
         let totals = big.years.map { y in big.countries.compactMap { $0.year(y, six: six) }.reduce(0, +) }
@@ -118,7 +128,7 @@ private struct YearStack: View {
                     }
                 }
             }
-            Text("Hatched: forecast. Scotland is a rough figure (no size statistics by month).").font(.caption2).foregroundStyle(.secondary)
+            Text(caveat).font(.caption2).foregroundStyle(.secondary)
         }
     }
 }
@@ -135,6 +145,7 @@ private struct CountryNote: View {
         switch c.quality {
         case "measured": ("Measured", GC.up)
         case "rough": ("Rough", GC.coral)
+        case "theoretical": ("Theoretical", GC.down)
         default: ("Estimated", GC.blue)
         }
     }
