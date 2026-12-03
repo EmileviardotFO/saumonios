@@ -288,11 +288,12 @@ struct SlidingTabs: View {
             let shown = hover ?? selIndex
             ZStack(alignment: .leading) {
                 // the bubble
-                Capsule()
+                // a soft rounded rectangle, never a circle, however narrow the section
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(tint.opacity(dragX == nil ? 0.16 : 0.24))
-                    .frame(width: w - 8, height: geo.size.height - 8)
-                    .scaleEffect(dragX == nil ? 1 : 1.08)
-                    .offset(x: CGFloat(shown) * w + 4)
+                    .frame(width: max(w - 4, 40), height: geo.size.height - 10)
+                    .scaleEffect(dragX == nil ? 1 : 1.06)
+                    .offset(x: CGFloat(shown) * w + (w - max(w - 4, 40)) / 2)
                     .animation(.spring(response: 0.35, dampingFraction: 0.72), value: shown)
                     .animation(.spring(response: 0.3, dampingFraction: 0.7), value: dragX == nil)
                 HStack(spacing: 0) {
@@ -303,7 +304,8 @@ struct SlidingTabs: View {
                                 .font(.system(size: 19, weight: on ? .bold : .regular))
                                 .symbolVariant(on ? .fill : .none)
                                 .scaleEffect(on && dragX != nil ? 1.12 : 1)
-                            Text(s.title).font(.system(size: 10, weight: on ? .bold : .medium)).lineLimit(1)
+                            Text(s.title).font(.system(size: screens.count > 6 ? 9 : 10, weight: on ? .bold : .medium))
+                                .lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .foregroundStyle(on ? tint : Color.primary.opacity(0.75))
                         .frame(width: w, height: geo.size.height)
